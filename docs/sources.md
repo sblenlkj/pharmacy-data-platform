@@ -109,5 +109,9 @@ PostgreSQL 16:
 - Debezium PostgreSQL connector: https://debezium.io/documentation/reference/stable/connectors/postgresql.html
 
 Схема processed-state, фильтры зависимостей и регрессионные тесты добавлены
-при доработке с LLM. Docker-прогон исправленной версии ещё не выполнен;
+при доработке с LLM. Docker-прогон исправленной версии выполнен: отчёты
+[reports/hw02-static-reviewed.json](../reports/hw02-static-reviewed.json) и
+[reports/hw02-scenario-reviewed.json](../reports/hw02-scenario-reviewed.json)
+(сценарий: automatic 13/13), журнал запуска —
+[reports/hw02-startup-reviewed.log](../reports/hw02-startup-reviewed.log);
 старые результаты выше относятся к предыдущим версиям.
