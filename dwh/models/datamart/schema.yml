@@ -1,0 +1,35 @@
+version: 2
+
+# Физические витрины ДЗ-3 (ADR-012): колонки/типы соответствуют
+# hws_descriptions/hw3/self_checker/hw03_contract.yaml; представления
+# contract_dm только отображают эти таблицы.
+
+models:
+  - name: purchase_daily
+    description: >
+      Витрина закупок, полный пересчёт (strategy=full): table-материализация,
+      партиция month(purchase_date).
+    columns:
+      - name: purchase_date
+        description: Дата заказа (ordered_at) в Europe/Moscow.
+      - name: avg_unit_cost
+        description: purchase_amount / purchase_qty; NULL при нулевом знаменателе.
+  - name: delivery_daily
+    description: >
+      Витрина доставки, замена дневных партиций (strategy=partition):
+      incremental dm_partition, партиция day(delivery_date).
+    columns:
+      - name: avg_delivery_minutes
+        description: delivery_minutes_sum / timed_movement_count; NULL без измерений.
+      - name: late_share
+        description: late / timed ∈ [0,1]; NULL без измерений.
+  - name: pharmacy_sales_daily
+    description: >
+      Витрина продаж и возвратов, delete/insert по ключам
+      (strategy=delete_insert): incremental dm_delete_insert,
+      партиция month(sales_date).
+    columns:
+      - name: rx_net_sales_amount
+        description: Сумма line_amount со знаком по строкам is_rx_snapshot.
+      - name: avg_sale_receipt
+        description: gross_sales_amount / sale_receipt_count; NULL при нуле.

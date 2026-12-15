@@ -1,7 +1,8 @@
 # Pharmacy data platform
 
-ДЗ-2: четыре PostgreSQL → Debezium → Kafka → raw Iceberg → обработанное
-состояние источников → DDS dbt → contract_dwh.
+ДЗ-3: витрины `datamart` (dbt + Iceberg) с оркестрацией Airflow и отчётами
+Superset поверх конвейера ДЗ-2: четыре PostgreSQL → Debezium → Kafka →
+raw Iceberg → DDS dbt → contract_dwh.
 
 Участники: Кауров Александр, Каневский Дмитрий, Бичурина Елизавета, Ляхов Артем.
 
@@ -34,6 +35,20 @@ reports/hw02-scenario-final.json и замеры в docs/load_journal.md отн�
 Партиции фактов — месяц события; состояние источников — по topic;
 обоснование — ADR 009–011.
 
+## Стек ДЗ-3
+
+| Компонент | Версия |
+|---|---|
+| Airflow | apache/airflow:2.11.2-python3.12 (эталон чекера), LocalExecutor, metadata-БД postgres |
+| dbt в Airflow | dbt-trino==1.12.0, dbt-core==1.12.7 — те же, что в tools |
+| BI | apache/superset:4.1.1 + sqlalchemy-trino==0.5.0 |
+| Metadata-БД Superset | postgres:16.16-alpine3.23 |
+
+Витрины — Iceberg-таблицы `iceberg.datamart`, BI читает их напрямую.
+Решения и стратегии обновления — ADR 012, карта DDS → витрины —
+[docs/datamart_mapping.md](docs/datamart_mapping.md), журнал прогонов —
+[docs/run_journal.md](docs/run_journal.md).
+
 ## Запуск на чистом стенде
 
 Из корня репозитория, Docker Desktop запущен и использует Linux containers:
@@ -54,6 +69,40 @@ success. Ctrl+C при просмотре logs закрывает только �
 **ко всем** командам compose ниже. Для пересборки имеющихся локальных
 образов используйте `up -d --build`. Одна лишь смена имени проекта
 не освобождает занятые старым стендом порты.
+
+### ДЗ-3: Airflow и Superset
+
+`docker compose up -d` поднимает и сервисы ДЗ-3: `airflow-db` →
+`airflow-init` (миграция metadata-БД) → `airflow-scheduler` +
+`airflow-webserver`, `superset-db` → `superset-init` → `superset`.
+На работающем стенде ДЗ-2 достаточно того же `up -d` — добавятся только
+новые сервисы.
+
+- Airflow UI: http://localhost:8081 (admin/admin); чекер использует CLI
+  внутри `airflow-scheduler`, API-токены не нужны.
+- Superset: http://localhost:8088 (admin/admin), metadata-БД postgres
+  (конфиг `infra/superset/superset_config.py` в образе читает
+  `DATABASE_URL`/`SUPERSET_SECRET_KEY` из compose).
+- BI-отчёты задачи 5 создаются скриптом через REST API (идемпотентно:
+  database/dataset/chart/dashboard ищутся по именам и обновляются):
+
+  ```bash
+  docker compose run --rm -T --no-deps tools python scripts/hw03/superset_bi.py
+  ```
+
+  Три дашборда («ДЗ-3 · Закупки / Доставка из РЦ в аптеки / Продажи и
+  возвраты») читают только физические таблицы `iceberg.datamart.*` и журнал
+  `ctl.dm_refresh_log` (не `contract_dm`). Фильтры — native-фильтры
+  Superset на все чарты отчёта, валюта — ровно одна, по умолчанию RUB;
+  бизнес-дата последнего успешного обновления — таблица над журналом
+  публикаций. Проверка отчётов (исполнение всех чартов + сверка итогов с
+  прямой агрегацией Trino) — [scripts/hw03/superset_bi_verify.py](scripts/hw03/superset_bi_verify.py),
+  запускается в контейнере superset, см. docstring.
+- DAG лежат в [dags/](dags/) (правила — в dags/README.md), запускают dbt
+  по read-only монтированию `dwh/` (target `main`, артефакты в /tmp).
+  Пустые структуры (ctl-журналы, пустой стейт) создаёт сервис `dm-init`;
+  представления `contract_dm` перестраивает задача `publish` каждого DAG —
+  отдельной команды на чистом стенде не требуется.
 
 После изменения списка CDC-таблиц проверяйте эту версию на новых томах:
 обычное обновление уже завершившего snapshot коннектора не создаёт
@@ -218,14 +267,15 @@ docker compose down
 
 ```text
 migrations/         SQL migrations четырёх source databases
-dwh/                dbt-проект DDS ДЗ-2 (staging → dds → contract, DDL raw/ctl)
-infra/              Patroni, HAProxy, PgBouncer и tools images
+dwh/                dbt-проект DDS ДЗ-2 и витрин ДЗ-3 (staging → dds → datamart → contract)
+dags/               DAG ДЗ-3 (Airflow, одна витрина — один DAG)
+infra/              Patroni, HAProxy, PgBouncer, tools, Airflow и Superset images
 scripts/            shell entrypoints и infra orchestration
 src/pharmacy_dwh/   детерминированный генератор данных
 tests/              invariant tests и contract fixtures
-docs/               итоговая документация HW1
+docs/               документация (ADR, карты DDS/datamart, журналы)
 notes/              рабочие design notes и open questions
-hws_descriptions/   исходные материалы ДЗ-1/ДЗ-2 и официальные чекеры
+hws_descriptions/   исходные материалы ДЗ-1/2/3 и официальные чекеры
 reports/            generated checker reports
 ```
 

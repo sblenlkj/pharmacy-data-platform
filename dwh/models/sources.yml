@@ -23,3 +23,51 @@ sources:
         description: Журнал порций (batch_id, offsets_json, status).
       - name: kafka_positions
         description: Позиция обработки (topic, partition_id, next_offset).
+
+  # ---- ДЗ-3: слой витрин (ADR-012) ----
+
+  - name: dds
+    description: >
+      Физический DDS — единственный источник трансформаций витрин
+      (условие ДЗ-3: только физический DDS и собственный staging).
+      Обращение через source(), а не ref(): селекторы загрузчика DDS
+      (stg_source_state+ / stg_*+) не должны затягивать модели витрин
+      в загрузку порций — наполнение витрин выполняют только DAG.
+    database: iceberg
+    schema: dwh_detailed
+    tables:
+      - name: fact_purchase_line
+      - name: fact_movement
+      - name: fact_sale_line
+      - name: dim_supplier
+      - name: dim_distribution_center
+      - name: dim_sku
+      - name: dim_sku_version
+      - name: dim_pharmacy
+
+  - name: dm_state
+    description: >
+      Стейт последней успешной публикации витрин: снимок значимых полей DDS
+      на момент checkpoint. Пишется моделями dm_state_* (задача checkpoint
+      строго после публикации), читается скоуп-моделями как source —
+      не ref(), чтобы prepare не перестраивал стейт до публикации.
+      Создаётся пустым сервисом dm-init (бизнес-дата 1970-01-01).
+    database: iceberg
+    schema: dm_staging
+    tables:
+      - name: dm_state_delivery
+      - name: dm_state_sale_line
+      - name: dm_state_pharmacy
+
+  - name: dm_ctl
+    description: >
+      Физические служебные таблицы ДЗ-3 (dwh/ddl/01_dm_ctl.sql, сервис
+      dm-init). Пишут загрузчик DDS/fixture (dds_readiness) и задачи DAG
+      (dm_refresh_log, dm_dq_results); представления contract_dm над ними
+      только отображают поля.
+    database: iceberg
+    schema: ctl
+    tables:
+      - name: dds_readiness
+      - name: dm_refresh_log
+      - name: dm_dq_results

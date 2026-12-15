@@ -1,0 +1,21 @@
+version: 1
+
+# Контейнерный вариант манифеста для ЛОКАЛЬНОЙ самопроверки на этом стенде
+# (docker.exe без WSL-интеграции: опубликованные 127.0.0.1-порты Windows
+# недоступны из WSL, чекер фазы данных запускается в tools-контейнере).
+# Секция airflow опущена: инспекцию DAG чекер выполняет отдельным запуском
+# с хоста по основному hw03_submission.yaml (docker compose exec доступен).
+# Преподавателю сдавать по hw03_submission.yaml.
+
+target:
+  engine: trino
+  host: trino
+  port: 8080
+  user: checker
+  catalog: iceberg
+  http_scheme: http
+
+physical:
+  purchases: {schema: datamart, table: purchase_daily}
+  deliveries: {schema: datamart, table: delivery_daily}
+  sales: {schema: datamart, table: pharmacy_sales_daily}

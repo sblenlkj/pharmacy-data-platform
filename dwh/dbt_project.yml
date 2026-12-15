@@ -1,6 +1,11 @@
 # dbt-проект DWH ДЗ-2: staging над raw.cdc_events → dim/fact (dwh_detailed)
 # → представления контракта (contract_dwh). Модель — ADR-009, маршруты —
 # docs/dwh_mapping.md §9–10, механика порций — dwh/README.md.
+# Слой ДЗ-3 (ADR-012): dm_staging (снимки/скоупы/кандидаты/стейт) →
+# datamart (физические витрины) → contract_dm (отображения для чекера).
+# Слой витрин читает физический DDS через source(), не ref(): селекторы
+# загрузчика DDS (stg_source_state+ и <stg>+) не должны затягивать витрины
+# в загрузку порций — наполнение выполняют только задачи Airflow.
 name: dwh
 version: '1.0'
 config-version: 2
@@ -13,8 +18,11 @@ clean-targets: ["target", "dbt_packages"]
 # Идентификатор порции, впервые записавшей строку (_load_batch_id).
 # «manual» — ручной dbt run без порции; рабочие запуски идут через
 # scripts/load_dds: --vars '{"load_batch_id": "...", "batch_ranges": [...]}',
+# dm_business_date — срез витрин ДЗ-3 (DAG передаёт --vars; '' = без
+# верхней границы, только bootstrap пустого стейта/ручные запуски).
 vars:
   load_batch_id: manual
+  dm_business_date: ''
 
 models:
   dwh:
@@ -34,3 +42,20 @@ models:
       # 13 представлений контракта, колонки/типы — hws_descriptions/hw2/hw02_contract.yaml.
       +materialized: view
       +schema: contract_dwh
+    dm_staging:
+      # Слой витрин ДЗ-3: снимки DDS — view, скоупы/кандидаты/стейт — table
+      # (стейт перестраивается checkpoint-задачей после успешной публикации).
+      +materialized: table
+      +schema: dm_staging
+      +tags: ['dm_mart']
+    datamart:
+      # Физические витрины: закупки — table (полный пересчёт), доставка/
+      # продажи — incremental с кастомными стратегиями (macros/dm.sql).
+      +schema: datamart
+      +tags: ['dm_mart']
+    contract_dm:
+      # Проверочные VIEW чекера ДЗ-3: только отображение полей физических
+      # таблиц, пересчёт из DDS внутри запрещён (условие задания).
+      +materialized: view
+      +schema: contract_dm
+      +tags: ['dm_mart']

@@ -1,0 +1,54 @@
+version: 1
+
+# Манифест СЦЕНАРНОЙ КОПИИ стенда (checker --scenario/--dq, задача 4).
+# Проект hw3s = docker-compose.yml + docker-compose.scenario.yml; данные —
+# клон основного стенда, metadata-БД Airflow свежая (DAG-и paused).
+# Отличия от hw03_submission.yaml: disposable: true, project_name/compose
+# со сценариым override и host:port Trino, доступный из WSL (шлюз Windows-NAT).
+# Основной манифест для проверки без --scenario — hw03_submission.yaml.
+
+team:
+  members:
+  - Каневский Дмитрий
+  - Бичурина Елизавета
+  - Кауров Александр
+  - Ляхов Артем
+  github_logins: [sblenlkj, lizzz33, lexbrown, ArtemLiA]
+  solo: false
+
+target:
+  engine: trino
+  host: 172.25.160.1          # шлюз WSL→Windows NAT; 127.0.0.1 из WSL даёт RST
+  port: 18080                 # trino сценарного стенда (0.0.0.0:18080)
+  user: checker
+  catalog: iceberg
+  http_scheme: http
+
+airflow:
+  project_name: hw3s
+  compose_files: [docker-compose.yml, docker-compose.scenario.yml]
+  service: airflow-scheduler
+  timeout_seconds: 780
+  poll_seconds: 2
+  dags:
+    purchases: dm_purchase_full
+    deliveries: dm_delivery_partition
+    sales: dm_pharmacy_sales_incremental
+
+tasks:
+  purchases: {sensor: wait_dds, dq: dq_checks, publish: publish}
+  deliveries: {sensor: wait_dds, dq: dq_checks, publish: publish}
+  sales: {sensor: wait_dds, dq: dq_checks, publish: publish}
+
+physical:
+  purchases: {schema: datamart, table: purchase_daily}
+  deliveries: {schema: datamart, table: delivery_daily}
+  sales: {schema: datamart, table: pharmacy_sales_daily}
+
+commands:
+  fixture: [docker, compose, -p, hw3s, -f, docker-compose.yml,
+            -f, docker-compose.scenario.yml,
+            run, --rm, -T, --no-deps, tools, python, scripts/hw03_fixture]
+
+scenario:
+  disposable: true

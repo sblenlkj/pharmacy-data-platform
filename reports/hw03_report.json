@@ -1,0 +1,330 @@
+{
+  "version": 1,
+  "business_date": "2026-10-03",
+  "results": {
+    "airflow": {
+      "status": "pass",
+      "points": 1,
+      "max_points": 1,
+      "message": ""
+    },
+    "data.purchases": {
+      "status": "pass",
+      "points": 2,
+      "max_points": 2,
+      "message": ""
+    },
+    "data.deliveries": {
+      "status": "pass",
+      "points": 2,
+      "max_points": 2,
+      "message": ""
+    },
+    "data.sales": {
+      "status": "pass",
+      "points": 2,
+      "max_points": 2,
+      "message": ""
+    },
+    "strategy.purchases": {
+      "status": "unverified",
+      "points": 0,
+      "max_points": 1,
+      "message": "Данные проверяются автоматически; механизм записи требует серверного аудита и просмотра кода по checker_protocol.md."
+    },
+    "strategy.deliveries": {
+      "status": "unverified",
+      "points": 0,
+      "max_points": 1,
+      "message": "Данные проверяются автоматически; механизм записи требует серверного аудита и просмотра кода по checker_protocol.md."
+    },
+    "strategy.sales": {
+      "status": "unverified",
+      "points": 0,
+      "max_points": 1,
+      "message": "Данные проверяются автоматически; механизм записи требует серверного аудита и просмотра кода по checker_protocol.md."
+    },
+    "replay": {
+      "status": "skipped",
+      "points": 0,
+      "max_points": 1
+    },
+    "recovery": {
+      "status": "skipped",
+      "points": 0,
+      "max_points": 1
+    },
+    "changes": {
+      "status": "skipped",
+      "points": 0,
+      "max_points": 1
+    },
+    "orchestration": {
+      "status": "skipped",
+      "points": 0,
+      "max_points": 1
+    },
+    "bi.connection": {
+      "status": "manual",
+      "points": 0,
+      "max_points": 1
+    },
+    "bi.purchases": {
+      "status": "manual",
+      "points": 0,
+      "max_points": 1.5
+    },
+    "bi.deliveries": {
+      "status": "manual",
+      "points": 0,
+      "max_points": 1.5
+    },
+    "bi.sales": {
+      "status": "manual",
+      "points": 0,
+      "max_points": 1.5
+    },
+    "bi.demo": {
+      "status": "manual",
+      "points": 0,
+      "max_points": 0.5
+    },
+    "bonus.solo": {
+      "status": "manual",
+      "points": 0,
+      "max_points": 2
+    },
+    "bonus.dbt": {
+      "status": "manual",
+      "points": 0,
+      "max_points": 1
+    },
+    "bonus.dq.coverage": {
+      "status": "manual",
+      "points": 0,
+      "max_points": 1
+    },
+    "bonus.dq": {
+      "status": "skipped",
+      "points": 0,
+      "max_points": 1
+    }
+  },
+  "events": [
+    {
+      "airflow_inspect": {
+        "version": "2.11.2",
+        "import_errors": {},
+        "dags": {
+          "dm_purchase_full": {
+            "paused": false,
+            "registered": true,
+            "schedule": "@daily",
+            "timezone": "Europe/Moscow",
+            "max_active_runs": 1,
+            "tasks": {
+              "wait_dds": {
+                "class": "PythonSensor",
+                "is_sensor": true,
+                "upstream": [],
+                "retries": 0,
+                "trigger_rule": "all_success",
+                "mode": "reschedule",
+                "timeout": 900.0,
+                "deferrable": false
+              },
+              "prep": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "wait_dds"
+                ],
+                "retries": 1,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              },
+              "dq_checks": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "prep"
+                ],
+                "retries": 0,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              },
+              "publish": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "dq_checks"
+                ],
+                "retries": 2,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              },
+              "checkpoint": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "publish"
+                ],
+                "retries": 1,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              }
+            }
+          },
+          "dm_delivery_partition": {
+            "paused": false,
+            "registered": true,
+            "schedule": "@daily",
+            "timezone": "Europe/Moscow",
+            "max_active_runs": 1,
+            "tasks": {
+              "wait_dds": {
+                "class": "PythonSensor",
+                "is_sensor": true,
+                "upstream": [],
+                "retries": 0,
+                "trigger_rule": "all_success",
+                "mode": "reschedule",
+                "timeout": 900.0,
+                "deferrable": false
+              },
+              "prep": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "wait_dds"
+                ],
+                "retries": 1,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              },
+              "dq_checks": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "prep"
+                ],
+                "retries": 0,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              },
+              "publish": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "dq_checks"
+                ],
+                "retries": 2,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              },
+              "checkpoint": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "publish"
+                ],
+                "retries": 1,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              }
+            }
+          },
+          "dm_pharmacy_sales_incremental": {
+            "paused": false,
+            "registered": true,
+            "schedule": "@daily",
+            "timezone": "Europe/Moscow",
+            "max_active_runs": 1,
+            "tasks": {
+              "wait_dds": {
+                "class": "PythonSensor",
+                "is_sensor": true,
+                "upstream": [],
+                "retries": 0,
+                "trigger_rule": "all_success",
+                "mode": "reschedule",
+                "timeout": 900.0,
+                "deferrable": false
+              },
+              "prep": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "wait_dds"
+                ],
+                "retries": 1,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              },
+              "dq_checks": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "prep"
+                ],
+                "retries": 0,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              },
+              "publish": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "dq_checks"
+                ],
+                "retries": 2,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              },
+              "checkpoint": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "publish"
+                ],
+                "retries": 1,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "confirmed_points": 7,
+  "base_max": 20,
+  "bonus_max": 5,
+  "audit_since": "2026-12-15T17:49:38.329295+00:00",
+  "audit_intents": [],
+  "note": "unverified/manual не начисляют баллы автоматически. Стратегия требует серверных доказательств; см. checker_protocol.md."
+}

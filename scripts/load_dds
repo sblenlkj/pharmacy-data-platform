@@ -21,6 +21,11 @@ DDL_PATH = DWH_DIR / "ddl" / "00_raw_ctl.sql"
 DBT_TARGET_PATH = "/tmp/dwh-dbt-target"
 DBT_LOG_PATH = "/tmp/dwh-dbt-logs"
 
+# Журнал готовности DDS для сенсоров DAG ДЗ-3 (общий модуль с dags/dm_lib.py:
+# датасет → таблица факта и день Europe/Moscow считаются одинаково).
+sys.path.insert(0, str(REPO / "scripts" / "hw03"))
+import dm_ctl  # noqa: E402
+
 # Таблицы dwh_detailed для сводки «вставлено строк по таблицам» (журнал).
 DDS_TABLES = (
     "dim_sku", "dim_sku_version", "dim_price", "dim_customer", "dim_pharmacy",
@@ -341,6 +346,15 @@ def main():
             conn = trino_connect()
             apply_ctl_ddl(conn)
             load_batch(conn, batch_id, args.replay)
+            # Реконсиляция журнала готовности ДЗ-3 после успешной порции
+            # (включая replay/no-op): дни с фактами и дни, уже отмеченные
+            # в журнале, получают ready с фактическими row_count.
+            cur = conn.cursor()
+            dm_ctl.ensure_ctl_tables(cur)
+            for dataset in dm_ctl.DATASETS:
+                dm_ctl.refresh_readiness(cur, dataset)
+            log("ctl.dds_readiness актуализирован по фактическому DDS "
+                f"({len(dm_ctl.DATASETS)} dataset)")
         log(f"готово за {time.monotonic() - started:.1f} с ({batch_id})")
         return 0
     except Exception as exc:

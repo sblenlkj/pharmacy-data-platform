@@ -1,0 +1,5 @@
+# dbt той же версии, что в tools-образе (infra/tools/requirements.txt):
+# задачи DAG запускают dbt по read-only монтированию dwh (target main),
+# клиент trino приходит зависимостью dbt-trino и используется сенсорами.
+dbt-core==1.12.7
+dbt-trino==1.12.0

@@ -1,8 +1,9 @@
 # Источники кода и рецептов
 
-Лог внешних источников по обеим частям проекта: доменной (схемы, инварианты,
-контрактные представления, генератор данных) и инфраструктурной (Patroni,
-etcd, HAProxy, PgBouncer, Compose). Заимствованных готовых compose-рецептов и
+Лог внешних источников по частям проекта: доменной (схемы, инварианты,
+контрактные представления, генератор данных) и инфраструктурным (ДЗ-1:
+Patroni, etcd, HAProxy, PgBouncer, Compose; ДЗ-2: лейкхаус и CDC; ДЗ-3:
+витрины, Airflow, BI). Заимствованных готовых compose-рецептов и
 чужих фрагментов кода нет; ниже перечислены документация и материалы, по
 которым команда сверялась.
 
@@ -90,6 +91,34 @@ PostgreSQL 16:
   конфигурации читается с верхнего уровня — сверено с установленным кодом
   4.1.0 в образе):
   https://patroni.readthedocs.io/en/latest/yaml_configuration.html
+
+## Инфраструктурная часть ДЗ-3 (витрины, Airflow, BI)
+
+DAG-и, dbt-модели витрин и DQ написаны с нуля по заданию курса; скрипт
+BI Superset и механика DQ-задачи дорабатывались с LLM (обсуждение подхода,
+черновики кода) и сверялись по официальной документации — готовых рецептов
+не заимствовали:
+
+- Airflow 2.11.2: PythonSensor (режимы poke/reschedule, таймауты), контекст
+  dag_run.conf и data interval:
+  https://airflow.apache.org/docs/apache-airflow/2.11.2/core-concepts/sensors.html
+  https://airflow.apache.org/docs/apache-airflow/2.11.2/core-concepts/dag-run.html
+- dbt-trino 1.12: кастомные incremental-стратегии (собственные
+  dm_partition / dm_delete_insert в macros/dm.sql), Iceberg-партиционирование:
+  https://github.com/dbt-labs/dbt-trino
+  https://docs.getdbt.com/reference/resource-configs/trino-configs
+- Trino 484, коннектор Iceberg: DELETE+INSERT, метаданные таблиц
+  (`$history`, манифесты — доказательства стратегий записи):
+  https://trino.io/docs/current/connector/iceberg.html
+- Клиент trino-python-client (dbapi-подключения DAG и скриптов):
+  https://github.com/trinodb/trino-python-client
+- Superset 4.1: REST API (создание датасетов/чартов/дашбордов, PUT-обновления,
+  json_metadata.positions), superset_config.py в образе:
+  https://superset.apache.org/docs/api/
+  https://superset.apache.org/docs/configuration/configuring-superset
+- Материалы курса — задание ДЗ-3, протокол чекера и спецификация seed
+  (hws_descriptions/hw3/README.md, checker_protocol.md,
+  self_checker/hw03_fixture.py).
 
 ## Статус проверки
 

@@ -1,0 +1,46 @@
+version: 2
+
+# Слой подготовки витрин ДЗ-3 (ADR-012). Тесты — singular tests tests/dm_*.sql
+# с тегами dm_dq_<mart> (запускаются DQ-задачей DAG до публикации);
+# описания здесь только документируют модели.
+
+models:
+  - name: dm_purchase_candidate
+    description: >
+      Кандидат витрины закупок — полный пересчёт всей истории до бизнес-даты.
+      Зерно: дата заказа × поставщик × РЦ × SKU × валюта.
+  - name: dm_movement_current
+    description: >
+      Текущий снимок DDS для доставки: transfer dc→pharmacy, день moved_at
+      в Europe/Moscow, duration_ms (NULL — отгрузка неизвестна).
+  - name: dm_delivery_scope
+    description: >
+      Затронутые дни: диф текущего снимка и стейта dm_state_delivery по
+      movement_bk и значимым полям; перенос даты даёт оба дня.
+  - name: dm_delivery_candidate
+    description: >
+      Кандидат витрины доставки — агрегат затронутых дней. Зерно:
+      дата приёмки × РЦ × аптека.
+  - name: dm_sale_line_current
+    description: >
+      Текущий снимок DDS для продаж: строки чеков со значимыми полями,
+      день receipt_dt в Europe/Moscow.
+  - name: dm_pharmacy_current
+    description: Текущий срез атрибутов аптек (SCD1).
+  - name: dm_sales_scope
+    description: >
+      Затронутые составные ключи (дата × аптека × валюта): диф снимков строк
+      чеков + все ключи аптек с изменившимися атрибутами.
+  - name: dm_sales_candidate
+    description: >
+      Кандидат витрины продаж — агрегат затронутых ключей; rx из snapshot
+      позиции, чеки DISTINCT по типам документов.
+  - name: dm_state_delivery
+    description: >
+      Стейт доставки (checkpoint): снимок движений последней успешной
+      публикации. Читается скоупом как source dm_state.dm_state_delivery —
+      не ref(), чтобы prepare не перестраивал стейт до публикации.
+  - name: dm_state_sale_line
+    description: Стейт продаж (checkpoint), часть 1 — снимок строк чеков.
+  - name: dm_state_pharmacy
+    description: Стейт продаж (checkpoint), часть 2 — снимок атрибутов аптек.

@@ -1,0 +1,1784 @@
+{
+  "version": 1,
+  "business_date": "2026-10-03",
+  "results": {
+    "airflow": {
+      "status": "pass",
+      "points": 1,
+      "max_points": 1,
+      "message": ""
+    },
+    "data.purchases": {
+      "status": "pass",
+      "points": 2,
+      "max_points": 2,
+      "message": ""
+    },
+    "data.deliveries": {
+      "status": "pass",
+      "points": 2,
+      "max_points": 2,
+      "message": ""
+    },
+    "data.sales": {
+      "status": "pass",
+      "points": 2,
+      "max_points": 2,
+      "message": ""
+    },
+    "strategy.purchases": {
+      "status": "unverified",
+      "points": 0,
+      "max_points": 1,
+      "message": "Данные проверяются автоматически; механизм записи требует серверного аудита и просмотра кода по checker_protocol.md."
+    },
+    "strategy.deliveries": {
+      "status": "unverified",
+      "points": 0,
+      "max_points": 1,
+      "message": "Данные проверяются автоматически; механизм записи требует серверного аудита и просмотра кода по checker_protocol.md."
+    },
+    "strategy.sales": {
+      "status": "unverified",
+      "points": 0,
+      "max_points": 1,
+      "message": "Данные проверяются автоматически; механизм записи требует серверного аудита и просмотра кода по checker_protocol.md."
+    },
+    "replay": {
+      "status": "pass",
+      "points": 1,
+      "max_points": 1,
+      "message": ""
+    },
+    "recovery": {
+      "status": "pass",
+      "points": 1,
+      "max_points": 1,
+      "message": ""
+    },
+    "changes": {
+      "status": "pass",
+      "points": 1,
+      "max_points": 1,
+      "message": ""
+    },
+    "orchestration": {
+      "status": "pass",
+      "points": 1,
+      "max_points": 1,
+      "message": ""
+    },
+    "bi.connection": {
+      "status": "manual",
+      "points": 0,
+      "max_points": 1
+    },
+    "bi.purchases": {
+      "status": "manual",
+      "points": 0,
+      "max_points": 1.5
+    },
+    "bi.deliveries": {
+      "status": "manual",
+      "points": 0,
+      "max_points": 1.5
+    },
+    "bi.sales": {
+      "status": "manual",
+      "points": 0,
+      "max_points": 1.5
+    },
+    "bi.demo": {
+      "status": "manual",
+      "points": 0,
+      "max_points": 0.5
+    },
+    "bonus.solo": {
+      "status": "manual",
+      "points": 0,
+      "max_points": 2
+    },
+    "bonus.dbt": {
+      "status": "manual",
+      "points": 0,
+      "max_points": 1
+    },
+    "bonus.dq.coverage": {
+      "status": "manual",
+      "points": 0,
+      "max_points": 1
+    },
+    "bonus.dq": {
+      "status": "pass",
+      "points": 1,
+      "max_points": 1,
+      "message": ""
+    }
+  },
+  "events": [
+    {
+      "airflow_inspect": {
+        "version": "2.11.2",
+        "import_errors": {},
+        "dags": {
+          "dm_purchase_full": {
+            "paused": true,
+            "registered": true,
+            "schedule": "@daily",
+            "timezone": "Europe/Moscow",
+            "max_active_runs": 1,
+            "tasks": {
+              "wait_dds": {
+                "class": "PythonSensor",
+                "is_sensor": true,
+                "upstream": [],
+                "retries": 0,
+                "trigger_rule": "all_success",
+                "mode": "reschedule",
+                "timeout": 900.0,
+                "deferrable": false
+              },
+              "prep": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "wait_dds"
+                ],
+                "retries": 1,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              },
+              "dq_checks": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "prep"
+                ],
+                "retries": 0,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              },
+              "publish": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "dq_checks"
+                ],
+                "retries": 2,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              },
+              "checkpoint": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "publish"
+                ],
+                "retries": 1,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              }
+            }
+          },
+          "dm_delivery_partition": {
+            "paused": true,
+            "registered": true,
+            "schedule": "@daily",
+            "timezone": "Europe/Moscow",
+            "max_active_runs": 1,
+            "tasks": {
+              "wait_dds": {
+                "class": "PythonSensor",
+                "is_sensor": true,
+                "upstream": [],
+                "retries": 0,
+                "trigger_rule": "all_success",
+                "mode": "reschedule",
+                "timeout": 900.0,
+                "deferrable": false
+              },
+              "prep": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "wait_dds"
+                ],
+                "retries": 1,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              },
+              "dq_checks": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "prep"
+                ],
+                "retries": 0,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              },
+              "publish": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "dq_checks"
+                ],
+                "retries": 2,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              },
+              "checkpoint": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "publish"
+                ],
+                "retries": 1,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              }
+            }
+          },
+          "dm_pharmacy_sales_incremental": {
+            "paused": true,
+            "registered": true,
+            "schedule": "@daily",
+            "timezone": "Europe/Moscow",
+            "max_active_runs": 1,
+            "tasks": {
+              "wait_dds": {
+                "class": "PythonSensor",
+                "is_sensor": true,
+                "upstream": [],
+                "retries": 0,
+                "trigger_rule": "all_success",
+                "mode": "reschedule",
+                "timeout": 900.0,
+                "deferrable": false
+              },
+              "prep": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "wait_dds"
+                ],
+                "retries": 1,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              },
+              "dq_checks": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "prep"
+                ],
+                "retries": 0,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              },
+              "publish": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "dq_checks"
+                ],
+                "retries": 2,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              },
+              "checkpoint": {
+                "class": "PythonOperator",
+                "is_sensor": false,
+                "upstream": [
+                  "publish"
+                ],
+                "retries": 1,
+                "trigger_rule": "all_success",
+                "mode": null,
+                "timeout": null,
+                "deferrable": false
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "dag_id": "dm_purchase_full",
+      "run_id": "hw03_04a785c618e645e6b0318d7b6ab635b8",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_04a785c618e645e6b0318d7b6ab635b8"
+      }
+    },
+    {
+      "dag_id": "dm_purchase_full",
+      "run_id": "hw03_04a785c618e645e6b0318d7b6ab635b8",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_delivery_partition",
+      "run_id": "hw03_15ea7644f21a4307a229615f895dfd96",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_15ea7644f21a4307a229615f895dfd96"
+      }
+    },
+    {
+      "dag_id": "dm_delivery_partition",
+      "run_id": "hw03_15ea7644f21a4307a229615f895dfd96",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_pharmacy_sales_incremental",
+      "run_id": "hw03_70da6c1c8d2347b38868422f89c47d31",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_70da6c1c8d2347b38868422f89c47d31"
+      }
+    },
+    {
+      "dag_id": "dm_pharmacy_sales_incremental",
+      "run_id": "hw03_70da6c1c8d2347b38868422f89c47d31",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_purchase_full",
+      "run_id": "hw03_2958bd39425541eeb03c1ba2165c486c",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_04a785c618e645e6b0318d7b6ab635b8",
+        "mode": "replay"
+      }
+    },
+    {
+      "dag_id": "dm_purchase_full",
+      "run_id": "hw03_2958bd39425541eeb03c1ba2165c486c",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_delivery_partition",
+      "run_id": "hw03_3cb09d1ec4dd43a2b7c20e53aabc1232",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_15ea7644f21a4307a229615f895dfd96",
+        "mode": "replay"
+      }
+    },
+    {
+      "dag_id": "dm_delivery_partition",
+      "run_id": "hw03_3cb09d1ec4dd43a2b7c20e53aabc1232",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_pharmacy_sales_incremental",
+      "run_id": "hw03_8230ae002b6046c18f091e6f7c666d76",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_70da6c1c8d2347b38868422f89c47d31",
+        "mode": "replay"
+      }
+    },
+    {
+      "dag_id": "dm_pharmacy_sales_incremental",
+      "run_id": "hw03_8230ae002b6046c18f091e6f7c666d76",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_purchase_full",
+      "run_id": "hw03_52f861ea58ce45eea4aa3942c3133d29",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_52f861ea58ce45eea4aa3942c3133d29"
+      }
+    },
+    {
+      "dag_id": "dm_purchase_full",
+      "run_id": "hw03_52f861ea58ce45eea4aa3942c3133d29",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_delivery_partition",
+      "run_id": "hw03_b3652b6c23d047d5b9711d7adbdee9cc",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_b3652b6c23d047d5b9711d7adbdee9cc"
+      }
+    },
+    {
+      "dag_id": "dm_delivery_partition",
+      "run_id": "hw03_b3652b6c23d047d5b9711d7adbdee9cc",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_pharmacy_sales_incremental",
+      "run_id": "hw03_fe135da519b54865a9f372b6fd6ecfb6",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_fe135da519b54865a9f372b6fd6ecfb6"
+      }
+    },
+    {
+      "dag_id": "dm_pharmacy_sales_incremental",
+      "run_id": "hw03_fe135da519b54865a9f372b6fd6ecfb6",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_purchase_full",
+      "run_id": "hw03_971a68cfe3b447ecae03989ed875f539",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_971a68cfe3b447ecae03989ed875f539"
+      }
+    },
+    {
+      "dag_id": "dm_purchase_full",
+      "run_id": "hw03_971a68cfe3b447ecae03989ed875f539",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_delivery_partition",
+      "run_id": "hw03_a3be73307e0349c1b3de600c7677efcd",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_a3be73307e0349c1b3de600c7677efcd"
+      }
+    },
+    {
+      "dag_id": "dm_delivery_partition",
+      "run_id": "hw03_a3be73307e0349c1b3de600c7677efcd",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_pharmacy_sales_incremental",
+      "run_id": "hw03_a4cc4caf01514e99b677eeef96b00273",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_a4cc4caf01514e99b677eeef96b00273"
+      }
+    },
+    {
+      "dag_id": "dm_pharmacy_sales_incremental",
+      "run_id": "hw03_a4cc4caf01514e99b677eeef96b00273",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_purchase_full",
+      "run_id": "hw03_b8715bf6f01d458991914b51bbee6196",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_b8715bf6f01d458991914b51bbee6196"
+      }
+    },
+    {
+      "dag_id": "dm_purchase_full",
+      "run_id": "hw03_b8715bf6f01d458991914b51bbee6196",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_delivery_partition",
+      "run_id": "hw03_3a0f11ad3cb64d6bb832c0729985fdfe",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_3a0f11ad3cb64d6bb832c0729985fdfe"
+      }
+    },
+    {
+      "dag_id": "dm_delivery_partition",
+      "run_id": "hw03_3a0f11ad3cb64d6bb832c0729985fdfe",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_pharmacy_sales_incremental",
+      "run_id": "hw03_53955ef338ab464998bde1069c13e486",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_53955ef338ab464998bde1069c13e486"
+      }
+    },
+    {
+      "dag_id": "dm_pharmacy_sales_incremental",
+      "run_id": "hw03_53955ef338ab464998bde1069c13e486",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_purchase_full",
+      "run_id": "hw03_2e9e2fc3206f4e63af3ae168263e6b81",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_2e9e2fc3206f4e63af3ae168263e6b81",
+        "test_fail_once": "after_publish"
+      }
+    },
+    {
+      "dag_id": "dm_purchase_full",
+      "run_id": "hw03_2e9e2fc3206f4e63af3ae168263e6b81",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 2
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_delivery_partition",
+      "run_id": "hw03_11867188baa34f48a24efdd9f5b95bef",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_11867188baa34f48a24efdd9f5b95bef",
+        "test_fail_once": "after_publish"
+      }
+    },
+    {
+      "dag_id": "dm_delivery_partition",
+      "run_id": "hw03_11867188baa34f48a24efdd9f5b95bef",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 2
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_pharmacy_sales_incremental",
+      "run_id": "hw03_351dcd09296f45ecb534df318ae7f3d2",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_351dcd09296f45ecb534df318ae7f3d2",
+        "test_fail_once": "after_publish"
+      }
+    },
+    {
+      "dag_id": "dm_pharmacy_sales_incremental",
+      "run_id": "hw03_351dcd09296f45ecb534df318ae7f3d2",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 2
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_purchase_full",
+      "run_id": "hw03_a8d1652ca7c947429e7fb5eab23c653d",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_a8d1652ca7c947429e7fb5eab23c653d"
+      }
+    },
+    {
+      "dag_id": "dm_delivery_partition",
+      "run_id": "hw03_511a6e5fd8b04324abfc62c9cd22b80c",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_511a6e5fd8b04324abfc62c9cd22b80c"
+      }
+    },
+    {
+      "dag_id": "dm_pharmacy_sales_incremental",
+      "run_id": "hw03_abd2c1e705e344b7acb06844707edffa",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_abd2c1e705e344b7acb06844707edffa"
+      }
+    },
+    {
+      "dag_id": "dm_purchase_full",
+      "run_id": "hw03_fc7a40e0797d4fc5a6d0b5c378aedf4d",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_fc7a40e0797d4fc5a6d0b5c378aedf4d"
+      }
+    },
+    {
+      "dag_id": "dm_purchase_full",
+      "run_id": "hw03_fc7a40e0797d4fc5a6d0b5c378aedf4d",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_delivery_partition",
+      "run_id": "hw03_dffdf6ee4c644ea9b554962b7538291d",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_dffdf6ee4c644ea9b554962b7538291d"
+      }
+    },
+    {
+      "dag_id": "dm_delivery_partition",
+      "run_id": "hw03_dffdf6ee4c644ea9b554962b7538291d",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_pharmacy_sales_incremental",
+      "run_id": "hw03_a954445b92e64b588e9e46601eb6c0a3",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_a954445b92e64b588e9e46601eb6c0a3"
+      }
+    },
+    {
+      "dag_id": "dm_pharmacy_sales_incremental",
+      "run_id": "hw03_a954445b92e64b588e9e46601eb6c0a3",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_purchase_full",
+      "run_id": "hw03_91cffe62206a45bb8fab7277c429b49a",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_91cffe62206a45bb8fab7277c429b49a"
+      }
+    },
+    {
+      "dag_id": "dm_purchase_full",
+      "run_id": "hw03_91cffe62206a45bb8fab7277c429b49a",
+      "state": {
+        "state": "failed",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "checkpoint",
+            "state": "upstream_failed",
+            "try_number": 0
+          },
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "failed",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "upstream_failed",
+            "try_number": 0
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_purchase_full",
+      "run_id": "hw03_f0d2a48db050465cadc1d2c9fe22cd5e",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_f0d2a48db050465cadc1d2c9fe22cd5e"
+      }
+    },
+    {
+      "dag_id": "dm_purchase_full",
+      "run_id": "hw03_f0d2a48db050465cadc1d2c9fe22cd5e",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_purchase_full",
+      "run_id": "hw03_62cc348a8cf14bcb8ea11b2ac22a93ff",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_62cc348a8cf14bcb8ea11b2ac22a93ff"
+      }
+    },
+    {
+      "dag_id": "dm_purchase_full",
+      "run_id": "hw03_62cc348a8cf14bcb8ea11b2ac22a93ff",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_delivery_partition",
+      "run_id": "hw03_c6ecd11177a647a1aaf46926a96b3973",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_c6ecd11177a647a1aaf46926a96b3973"
+      }
+    },
+    {
+      "dag_id": "dm_delivery_partition",
+      "run_id": "hw03_c6ecd11177a647a1aaf46926a96b3973",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_pharmacy_sales_incremental",
+      "run_id": "hw03_64a0f82b1b4547fdb0681701ff42eb61",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_64a0f82b1b4547fdb0681701ff42eb61"
+      }
+    },
+    {
+      "dag_id": "dm_pharmacy_sales_incremental",
+      "run_id": "hw03_64a0f82b1b4547fdb0681701ff42eb61",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_delivery_partition",
+      "run_id": "hw03_bff20b96280644cd95cca6d477794a93",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_bff20b96280644cd95cca6d477794a93"
+      }
+    },
+    {
+      "dag_id": "dm_delivery_partition",
+      "run_id": "hw03_bff20b96280644cd95cca6d477794a93",
+      "state": {
+        "state": "failed",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "failed",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "upstream_failed",
+            "try_number": 0
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "upstream_failed",
+            "try_number": 0
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_delivery_partition",
+      "run_id": "hw03_16aa8fc93c284e6ca04418ddc3606d8b",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_16aa8fc93c284e6ca04418ddc3606d8b"
+      }
+    },
+    {
+      "dag_id": "dm_delivery_partition",
+      "run_id": "hw03_16aa8fc93c284e6ca04418ddc3606d8b",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_purchase_full",
+      "run_id": "hw03_f7b3aae0a02645b293cdab1d919c6afa",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_f7b3aae0a02645b293cdab1d919c6afa"
+      }
+    },
+    {
+      "dag_id": "dm_purchase_full",
+      "run_id": "hw03_f7b3aae0a02645b293cdab1d919c6afa",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_delivery_partition",
+      "run_id": "hw03_334955027e2b4864ad490a6f46d401c5",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_334955027e2b4864ad490a6f46d401c5"
+      }
+    },
+    {
+      "dag_id": "dm_delivery_partition",
+      "run_id": "hw03_334955027e2b4864ad490a6f46d401c5",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_pharmacy_sales_incremental",
+      "run_id": "hw03_8deaa105708545deb72b1a1bed938d59",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_8deaa105708545deb72b1a1bed938d59"
+      }
+    },
+    {
+      "dag_id": "dm_pharmacy_sales_incremental",
+      "run_id": "hw03_8deaa105708545deb72b1a1bed938d59",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_pharmacy_sales_incremental",
+      "run_id": "hw03_fb1953162db64be5a0587c3dcfb75c3b",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_fb1953162db64be5a0587c3dcfb75c3b"
+      }
+    },
+    {
+      "dag_id": "dm_pharmacy_sales_incremental",
+      "run_id": "hw03_fb1953162db64be5a0587c3dcfb75c3b",
+      "state": {
+        "state": "failed",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "upstream_failed",
+            "try_number": 0
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "failed",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "upstream_failed",
+            "try_number": 0
+          }
+        ]
+      }
+    },
+    {
+      "dag_id": "dm_pharmacy_sales_incremental",
+      "run_id": "hw03_c9d32711157246b68a5bbe619b49243d",
+      "conf": {
+        "business_date": "2026-10-03",
+        "batch_id": "hw03_c9d32711157246b68a5bbe619b49243d"
+      }
+    },
+    {
+      "dag_id": "dm_pharmacy_sales_incremental",
+      "run_id": "hw03_c9d32711157246b68a5bbe619b49243d",
+      "state": {
+        "state": "success",
+        "run_type": "manual",
+        "tasks": [
+          {
+            "task_id": "wait_dds",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "prep",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "dq_checks",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "publish",
+            "state": "success",
+            "try_number": 1
+          },
+          {
+            "task_id": "checkpoint",
+            "state": "success",
+            "try_number": 1
+          }
+        ]
+      }
+    }
+  ],
+  "confirmed_points": 12,
+  "base_max": 20,
+  "bonus_max": 5,
+  "audit_since": "2026-12-15T16:31:41.831076+00:00",
+  "audit_intents": [],
+  "note": "unverified/manual не начисляют баллы автоматически. Стратегия требует серверных доказательств; см. checker_protocol.md."
+}

@@ -19,6 +19,7 @@ AGENTS.md
 /hw01_checklist.md
 /review_*.md
 /notes/hw2/
+/notes/hw3/
 
 # dbt artifacts (dwh/)
 /dwh/target/
@@ -39,3 +40,6 @@ reports/*
 !reports/failover/**
 # Итоговый JSON-отчёт чекера ДЗ-2 (сценарий включает статику) — артефакт защиты
 !reports/hw02-scenario-final.json
+# Итоговые JSON-отчёты чекера ДЗ-3 (сценарный --scenario --dq + регулярный) — артефакты защиты
+!reports/hw03_scenario_dq.json
+!reports/hw03_report.json

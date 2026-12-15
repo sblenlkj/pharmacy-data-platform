@@ -1,0 +1,65 @@
+version: 1
+
+# Локальный вариант для запуска чекера из WSL против ОСНОВНОГО стенда:
+# Trino опубликован на 0.0.0.0:18082 (docker-compose.hostnet.yml), доступ
+# через шлюз WSL 172.25.160.1 — см. комментарий там. Содержимое идентично
+# hw03_submission.yaml, отличается только адрес target. Преподавателю
+# сдавать по hw03_submission.yaml.
+
+team:
+  members:
+  - Каневский Дмитрий
+  - Бичурина Елизавета
+  - Кауров Александр
+  - Ляхов Артем
+  github_logins: [sblenlkj, lizzz33, lexbrown, ArtemLiA]
+  solo: false
+
+target:
+  engine: trino
+  host: 172.25.160.1
+  port: 18082
+  user: checker
+  catalog: iceberg
+  http_scheme: http
+
+airflow:
+  compose_files: [docker-compose.yml]
+  service: airflow-scheduler
+  # 780 с покрывает худший случай: запуск в очереди за суточным scheduled
+  # run-ом (ограничен dagrun_timeout=600) + собственное выполнение (~150 с,
+  # измерено на стенде); обычные запуски укладываются в ~90–160 с.
+  timeout_seconds: 780
+  poll_seconds: 2
+  dags:
+    purchases: dm_purchase_full
+    deliveries: dm_delivery_partition
+    sales: dm_pharmacy_sales_incremental
+
+# task_id реальные (dags/dm_lib.py, одна последовательность на витрину):
+# сенсор → prep → dq_checks → publish → checkpoint.
+tasks:
+  purchases: {sensor: wait_dds, dq: dq_checks, publish: publish}
+  deliveries: {sensor: wait_dds, dq: dq_checks, publish: publish}
+  sales: {sensor: wait_dds, dq: dq_checks, publish: publish}
+
+physical:
+  purchases: {schema: datamart, table: purchase_daily}
+  deliveries: {schema: datamart, table: delivery_daily}
+  sales: {schema: datamart, table: pharmacy_sales_daily}
+
+commands:
+  # fixture-команда сценарного режима (checker_protocol.md): имя сценария —
+  # последним аргументом, JSON на stdin; пишет только <case_id>-строки в
+  # физический DDS и готовность ctl.dds_readiness. Спецификация seed
+  # импортируется из self_checker/hw03_fixture.py (репозиторий смонтирован
+  # в tools целиком). Project name брать из docker-compose.yml (name:).
+  fixture: [docker, compose, run, --rm, -T, --no-deps, tools, python, scripts/hw03_fixture]
+
+scenario:
+  # Включать disposable: true только на отдельной учебной копии стенда.
+  # Сценарная копия для локальной проверки: проект hw3s
+  # (docker-compose.yml + docker-compose.scenario.yml, клон данных основного
+  # стенда, свежая metadata-БД Airflow с paused DAG-ами) — манифест
+  # hw03_submission.scenario.yaml.
+  disposable: false

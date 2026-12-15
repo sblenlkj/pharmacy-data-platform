@@ -1,5 +1,6 @@
--- v_purchase_line: строки закупок. line_cost = quantity * unit_cost —
--- формула источника (wms.v_purchase_line), в факте не хранится (ADR-009).
+-- v_purchase_line: строки закупок. line_cost читается из факта, где
+-- материализуется по формуле источника quantity * unit_cost (ДЗ-3:
+-- хранимое значение делает DQ-проверку согласованности содержательной).
 select
     purchase_bk,
     line_no,
@@ -11,6 +12,6 @@ select
     received_at,
     quantity,
     unit_cost,
-    quantity * unit_cost as line_cost,
+    line_cost,
     currency
 from {{ ref('fact_purchase_line') }}

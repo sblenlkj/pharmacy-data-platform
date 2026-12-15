@@ -1,0 +1,335 @@
+#!/usr/bin/env python3
+"""Fixture-команда сценарного режима чекера ДЗ-3 (checker_protocol.md).
+
+Вызывается чекером как
+    docker compose run --rm -T --no-deps tools python scripts/hw03_fixture <case>
+из каталога манифеста: имя сценария — последний аргумент, на stdin — JSON
+{"case_id", "business_date", "mart"?}. После commit печатает в stdout ОДИН
+JSON {"case_id": ...}; логи идут в stderr; код выхода 0.
+
+Точная спецификация seed-строк импортируется из выданного
+hws_descriptions/hw3/self_checker/hw03_fixture.py (репозиторий смонтирован
+в tools целиком: .:/workspace:ro). Команда трогает ТОЛЬКО строки с префиксом
+<case_id>- в физических таблицах DDS (dwh_detailed) и служебную готовность
+ctl.dds_readiness (hold/release); витрины не пишет (checker_protocol.md:
+«Ни одна fixture-команда не пишет в целевые витрины»).
+
+Отображение колонок контракта на физические таблицы DDS:
+  - line_cost закупок хранится в факте (материализованная формула источника
+    quantity * unit_cost) — dq_bad PO0.line_cost=101 записывается напрямую;
+  - line_amount продаж = quantity * unit_price − line_discount (формула
+    источника, в факте компоненты): dq_bad RC0 line_amount=-1 представлено
+    парой unit_price=0 / line_discount=1, correct 120 — unit_price=120;
+  - движения: dispatched_at хранится напрямую.
+Сценарии накапливаются (correct → move → delete), seed идемпотентно
+восстанавливает исходное состояние (см. expected_case в spec).
+"""
+import json
+import os
+import sys
+import time
+import traceback
+from datetime import datetime
+from decimal import Decimal
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "scripts" / "hw03"))
+sys.path.insert(0, str(REPO / "hws_descriptions" / "hw3" / "self_checker"))
+import dm_ctl  # noqa: E402 — общий модуль журнала готовности (loader/DAG/fixture)
+from hw03_fixture import seed_rows  # noqa: E402 — выданная спецификация seed
+
+TRINO = {
+    "host": os.environ.get("TRINO_HOST", "trino"),
+    "port": int(os.environ.get("TRINO_PORT", "8080")),
+    "user": os.environ.get("TRINO_USER", "admin"),
+    "catalog": os.environ.get("TRINO_CATALOG", "iceberg"),
+}
+
+# lineage-колонки фактов/измерений: технические поля порции загрузчика
+LINEAGE_FIELDS = ("_load_batch_id", "_src_topic", "_src_partition", "_src_offset")
+LINEAGE = ("hw03_fixture", "hw03.fixture", 0, 0)
+BATCH_BK_SUFFIX = "-BAT"
+VALID_FROM = datetime.fromisoformat("2020-01-01T00:00:00+03:00")
+
+
+def log(message):
+    print(f"hw03_fixture: {message}", file=sys.stderr, flush=True)
+
+
+def trino_connect(attempts=6, wait=3.0):
+    import trino.dbapi
+
+    last = None
+    for _ in range(attempts):
+        try:
+            conn = trino.dbapi.connect(
+                host=TRINO["host"], port=TRINO["port"], user=TRINO["user"],
+                catalog=TRINO["catalog"], timezone="UTC")
+            cur = conn.cursor()
+            cur.execute("SELECT 1")
+            cur.fetchall()
+            return conn
+        except Exception as exc:  # noqa: BLE001 — произвольный сбой клиента/координатора
+            last = exc
+            time.sleep(wait)
+    raise SystemExit(f"hw03_fixture: trino недоступен ({TRINO['host']}): {last}")
+
+
+def execute(cur, sql, params=None):
+    cur.execute(sql, params)
+    cur.fetchall()
+
+
+def insert_rows(cur, table, columns, rows):
+    """INSERT ... VALUES пачкой с параметрами; rows — список кортежей."""
+    if not rows:
+        return
+    values = ",".join(["(" + ",".join(["?"] * len(columns)) + ")"] * len(rows))
+    execute(cur, f"INSERT INTO iceberg.dwh_detailed.{table} "
+                 f"({', '.join(columns)}) VALUES {values}",
+            [v for row in rows for v in row])
+
+
+def ts(value):
+    return datetime.fromisoformat(value) if isinstance(value, str) else value
+
+
+# ------------------------------------------------------------------ сценарии
+
+def seed(cur, case_id, business_date):
+    """Идемпотентно восстановить seed-строки (факты — delete+insert по
+    префиксу, измерения — по точным ключам), затем подтвердить готовность."""
+    p = case_id
+    data = seed_rows(p, business_date)
+    batch_bk = p + BATCH_BK_SUFFIX
+
+    # факты: сначала убрать все строки этого case (включая последствия
+    # correct/move/delete), затем вставить исходные значения
+    execute(cur, "DELETE FROM iceberg.dwh_detailed.fact_purchase_line "
+                 "WHERE purchase_bk LIKE ?", [p + "-PO%"])
+    execute(cur, "DELETE FROM iceberg.dwh_detailed.fact_movement "
+                 "WHERE movement_bk LIKE ?", [p + "-MV%"])
+    execute(cur, "DELETE FROM iceberg.dwh_detailed.fact_sale_line "
+                 "WHERE receipt_bk LIKE ?", [p + "-RC%"])
+
+    # измерения («создайте необходимые дополнительные хабы/линки»):
+    # без dim_sku + dim_sku_version INNER JOIN кандидата закупок потеряет
+    # строки; справочники поставщика/РЦ/аптек нужны кандидатам и контракту
+    execute(cur, "DELETE FROM iceberg.dwh_detailed.dim_sku WHERE sku = ?", [p + "-SKU"])
+    execute(cur, "DELETE FROM iceberg.dwh_detailed.dim_sku_version WHERE sku = ?",
+            [p + "-SKU"])
+    execute(cur, "DELETE FROM iceberg.dwh_detailed.dim_supplier WHERE supplier_bk = ?",
+            [p + "-SUP"])
+    execute(cur, "DELETE FROM iceberg.dwh_detailed.dim_distribution_center WHERE dc_bk = ?",
+            [p + "-DC"])
+    execute(cur, "DELETE FROM iceberg.dwh_detailed.dim_pharmacy WHERE pharmacy_bk LIKE ?",
+            [p + "-%"])
+    execute(cur, "DELETE FROM iceberg.dwh_detailed.dim_batch WHERE batch_bk = ?", [batch_bk])
+
+    sku = data["v_sku"][0]
+    insert_rows(cur, "dim_sku",
+                ["sku", "inn_name", "manufacturer_name", "drug_form", "is_vital",
+                 "pack_qty", "is_active"] + list(LINEAGE_FIELDS),
+                [(sku["sku"], None, "Тестовый производитель", None, False,
+                  Decimal(1), True) + LINEAGE])
+    insert_rows(cur, "dim_sku_version",
+                ["sku", "valid_from", "sku_name", "category", "is_rx"] + list(LINEAGE_FIELDS),
+                [(sku["sku"], VALID_FROM, sku["sku_name"], sku["category"], False) + LINEAGE])
+    sup = data["v_supplier"][0]
+    insert_rows(cur, "dim_supplier",
+                ["supplier_bk", "supplier_name", "country", "is_active"] + list(LINEAGE_FIELDS),
+                [(sup["supplier_bk"], sup["supplier_name"], None, True) + LINEAGE])
+    dc = data["v_distribution_center"][0]
+    insert_rows(cur, "dim_distribution_center",
+                ["dc_bk", "dc_name", "region", "city", "is_active"] + list(LINEAGE_FIELDS),
+                [(dc["dc_bk"], dc["dc_name"], "Тестовый регион", "Тестовый город", True) + LINEAGE])
+    insert_rows(cur, "dim_pharmacy",
+                ["pharmacy_bk", "pharmacy_name", "region", "city", "address",
+                 "opened_at", "closed_at", "is_active"] + list(LINEAGE_FIELDS),
+                [(r["pharmacy_bk"], r["pharmacy_name"], r["region"], r["city"],
+                  None, None, None, True) + LINEAGE for r in data["v_pharmacy"]])
+    insert_rows(cur, "dim_batch",
+                ["batch_bk", "sku", "series_no", "manufactured_date", "expiry_date",
+                 "received_at"] + list(LINEAGE_FIELDS),
+                [(batch_bk, sku["sku"], "HW03", None, None, None) + LINEAGE])
+
+    insert_rows(cur, "fact_purchase_line",
+                ["purchase_bk", "line_no", "supplier_bk", "dc_bk", "sku", "batch_bk",
+                 "ordered_at", "received_at", "quantity", "unit_cost", "line_cost",
+                 "currency"] + list(LINEAGE_FIELDS),
+                [(r["purchase_bk"], r["line_no"], r["supplier_bk"], r["dc_bk"], r["sku"],
+                  batch_bk, ts(r["ordered_at"]), None, Decimal(r["quantity"]),
+                  Decimal(r["unit_cost"]), Decimal(r["quantity"]) * Decimal(r["unit_cost"]),
+                  r["currency"]) + LINEAGE for r in data["v_purchase_line"]])
+    insert_rows(cur, "fact_movement",
+                ["movement_bk", "batch_bk", "sku", "movement_type", "src_type", "src_bk",
+                 "dst_type", "dst_bk", "qty", "dispatched_at", "moved_at"] + list(LINEAGE_FIELDS),
+                [(r["movement_bk"], batch_bk, sku["sku"], r["movement_type"], r["src_type"],
+                  r["src_bk"], r["dst_type"], r["dst_bk"], Decimal(r["qty"]),
+                  ts(r["dispatched_at"]), ts(r["moved_at"])) + LINEAGE
+                 for r in data["v_movement"]])
+    # line_amount = quantity * unit_price − line_discount: seed quantity=1,
+    # поэтому unit_price = line_amount, line_discount = 0
+    insert_rows(cur, "fact_sale_line",
+                ["receipt_bk", "line_no", "sku", "batch_bk", "quantity", "unit_price",
+                 "line_discount", "is_rx_snapshot", "sku_name_snapshot", "pharmacy_bk",
+                 "customer_bk", "receipt_dt", "doc_type", "parent_receipt_bk",
+                 "currency"] + list(LINEAGE_FIELDS),
+                [(r["receipt_bk"], r["line_no"], sku["sku"], batch_bk,
+                  Decimal(r["quantity"]), Decimal(r["line_amount"]), Decimal(0),
+                  r["is_rx_snapshot"], sku["sku_name"], r["pharmacy_bk"], None,
+                  ts(r["receipt_dt"]), r["doc_type"], None, r["currency"]) + LINEAGE
+                 for r in data["v_sale_line"]])
+    log(f"seed {p}/{business_date}: факты закупок {len(data['v_purchase_line'])}, "
+        f"движений {len(data['v_movement'])}, строк чеков {len(data['v_sale_line'])}")
+
+
+def correct(cur, case_id, _business_date):
+    p = case_id
+    # PO0: quantity=2, line_cost=200 (unit_cost=100 из seed)
+    execute(cur, "UPDATE iceberg.dwh_detailed.fact_purchase_line "
+                 "SET quantity = 2, line_cost = 200 "
+                 "WHERE purchase_bk = ? AND line_no = 1", [p + "-PO0"])
+    # MV0: qty=3
+    execute(cur, "UPDATE iceberg.dwh_detailed.fact_movement SET qty = 3 "
+                 "WHERE movement_bk = ?", [p + "-MV0"])
+    # RC0 line_no=1: line_amount=120 → unit_price=120 (line_discount=0)
+    execute(cur, "UPDATE iceberg.dwh_detailed.fact_sale_line SET unit_price = 120 "
+                 "WHERE receipt_bk = ? AND line_no = 1", [p + "-RC0"])
+    log(f"correct {p}: PO0 2/200, MV0 qty=3, RC0.1 amount=120")
+
+
+def move(cur, case_id, _business_date):
+    p = case_id
+    execute(cur, "UPDATE iceberg.dwh_detailed.fact_purchase_line "
+                 "SET ordered_at = ordered_at + interval '1' day "
+                 "WHERE purchase_bk = ?", [p + "-PO2"])
+    execute(cur, "UPDATE iceberg.dwh_detailed.fact_movement "
+                 "SET moved_at = moved_at + interval '1' day, "
+                 "    dispatched_at = dispatched_at + interval '1' day "
+                 "WHERE movement_bk = ?", [p + "-MV3"])
+    execute(cur, "UPDATE iceberg.dwh_detailed.fact_sale_line "
+                 "SET receipt_dt = receipt_dt + interval '1' day "
+                 "WHERE receipt_bk = ?", [p + "-RC2"])
+    log(f"move {p}: PO2/MV3/RC2 +1 день")
+
+
+def delete(cur, case_id, _business_date):
+    p = case_id
+    execute(cur, "DELETE FROM iceberg.dwh_detailed.fact_purchase_line "
+                 "WHERE purchase_bk IN (?, ?)", [p + "-PO2", p + "-PO3"])
+    execute(cur, "DELETE FROM iceberg.dwh_detailed.fact_movement "
+                 "WHERE movement_bk IN (?, ?)", [p + "-MV3", p + "-MV4"])
+    execute(cur, "DELETE FROM iceberg.dwh_detailed.fact_sale_line "
+                 "WHERE receipt_bk IN (?, ?)", [p + "-RC2", p + "-RC3"])
+    log(f"delete {p}: PO2/PO3, MV3/MV4, RC2/RC3 убраны из DDS "
+        "(текущая проекция; история raw не меняется)")
+
+
+def hold(cur, case_id, business_date, dataset):
+    execute(cur, "UPDATE iceberg.ctl.dds_readiness "
+                 "SET status = 'loading', updated_at = current_timestamp(6) "
+                 "WHERE dataset = ? AND business_date = CAST(? AS date)",
+            [dataset, business_date])
+    log(f"hold {case_id}/{dataset}/{business_date}: готовность снята "
+        "(факты не меняются; записи нет — сенсор тоже ждёт)")
+
+
+def release(cur, case_id, business_date, dataset):
+    dm_ctl.refresh_readiness(cur, dataset)
+    log(f"release {case_id}/{dataset}/{business_date}: готовность подтверждена "
+        "реконсиляцией по фактическому DDS (включая пустой день)")
+
+
+def dq_bad(cur, case_id, _business_date, dataset):
+    p = case_id
+    if dataset == "purchases":
+        execute(cur, "UPDATE iceberg.dwh_detailed.fact_purchase_line SET line_cost = 101 "
+                     "WHERE purchase_bk = ? AND line_no = 1", [p + "-PO0"])
+    elif dataset == "deliveries":
+        execute(cur, "UPDATE iceberg.dwh_detailed.fact_movement "
+                     "SET dispatched_at = moved_at + interval '1' hour "
+                     "WHERE movement_bk = ?", [p + "-MV0"])
+    else:
+        # line_amount = -1: 1 * 0 − 1
+        execute(cur, "UPDATE iceberg.dwh_detailed.fact_sale_line "
+                     "SET unit_price = 0, line_discount = 1 "
+                     "WHERE receipt_bk = ? AND line_no = 1", [p + "-RC0"])
+    log(f"dq_bad {p}/{dataset}: дефект внесён (PO0.line_cost=101 / "
+        "MV0 dispatched_at=moved_at+1ч / RC0.1 line_amount=-1)")
+
+
+def dq_fix(cur, case_id, _business_date, dataset):
+    p = case_id
+    if dataset == "purchases":
+        execute(cur, "UPDATE iceberg.dwh_detailed.fact_purchase_line SET line_cost = 100 "
+                     "WHERE purchase_bk = ? AND line_no = 1", [p + "-PO0"])
+    elif dataset == "deliveries":
+        execute(cur, "UPDATE iceberg.dwh_detailed.fact_movement "
+                     "SET dispatched_at = moved_at - interval '48' hour "
+                     "WHERE movement_bk = ?", [p + "-MV0"])
+    else:
+        execute(cur, "UPDATE iceberg.dwh_detailed.fact_sale_line "
+                     "SET unit_price = 100, line_discount = 0 "
+                     "WHERE receipt_bk = ? AND line_no = 1", [p + "-RC0"])
+    log(f"dq_fix {p}/{dataset}: значения seed восстановлены")
+
+
+MUTATING = {"seed", "correct", "move", "delete", "dq_bad", "dq_fix"}
+
+
+def main():
+    if len(sys.argv) != 2 or sys.argv[1] not in (
+            {"seed", "correct", "move", "delete", "hold", "release", "dq_bad", "dq_fix"}):
+        raise SystemExit("использование: hw03_fixture "
+                         "seed|correct|move|delete|hold|release|dq_bad|dq_fix")
+    case = sys.argv[1]
+    request = json.loads(sys.stdin.read())
+    case_id = request["case_id"]
+    business_date = request["business_date"]
+    dataset = request.get("mart")
+    if case in ("hold", "release", "dq_bad", "dq_fix") and dataset not in dm_ctl.DATASETS:
+        raise SystemExit(f"сценарий {case} требует mart из "
+                         f"{'/'.join(dm_ctl.DATASETS)}, получено {dataset!r}")
+
+    conn = trino_connect()
+    try:
+        cur = conn.cursor()
+        if case == "seed":
+            seed(cur, case_id, business_date)
+        elif case == "correct":
+            correct(cur, case_id, business_date)
+        elif case == "move":
+            move(cur, case_id, business_date)
+        elif case == "delete":
+            delete(cur, case_id, business_date)
+        elif case == "hold":
+            hold(cur, case_id, business_date, dataset)
+        elif case == "release":
+            release(cur, case_id, business_date, dataset)
+        elif case == "dq_bad":
+            dq_bad(cur, case_id, business_date, dataset)
+        else:
+            dq_fix(cur, case_id, business_date, dataset)
+        if case in MUTATING:
+            # каждая операция «обновляет служебную готовность» (протокол):
+            # реконсиляция всех трёх датасетов по фактическому DDS
+            dm_ctl.ensure_ctl_tables(cur)
+            for name in dm_ctl.DATASETS:
+                dm_ctl.refresh_readiness(cur, name)
+            log("готовность ctl.dds_readiness актуализирована")
+    finally:
+        conn.close()
+    print(json.dumps({"case_id": case_id}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except SystemExit:
+        raise
+    except Exception:
+        traceback.print_exc()
+        sys.exit(1)
