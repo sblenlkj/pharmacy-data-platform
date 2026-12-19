@@ -12,7 +12,7 @@ models:
   - name: dm_movement_current
     description: >
       Текущий снимок DDS для доставки: transfer dc→pharmacy, день moved_at
-      в Europe/Moscow, duration_ms (NULL — отгрузка неизвестна).
+      в Europe/Moscow, duration_us (NULL — отгрузка неизвестна).
   - name: dm_delivery_scope
     description: >
       Затронутые дни: диф текущего снимка и стейта dm_state_delivery по

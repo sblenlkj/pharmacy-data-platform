@@ -1,5 +1,13 @@
 # dbt той же версии, что в tools-образе (infra/tools/requirements.txt):
 # задачи DAG запускают dbt по read-only монтированию dwh (target main),
 # клиент trino приходит зависимостью dbt-trino и используется сенсорами.
+
+# Native daily partition overwrite against the existing HMS/S3 catalog
+pyiceberg[hive,pyarrow]==0.10.0
+
 dbt-core==1.12.7
 dbt-trino==1.12.0
+pyiceberg[hive,pyarrow]==0.10.0
+grpcio==1.76.0
+grpcio-status==1.76.0
+protobuf==6.33.6

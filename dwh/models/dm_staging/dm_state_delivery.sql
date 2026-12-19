@@ -11,5 +11,5 @@ select
     dc_bk,
     pharmacy_bk,
     qty,
-    duration_ms
+    duration_us
 from {{ ref('dm_movement_current') }}

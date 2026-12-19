@@ -17,7 +17,7 @@ models:
   - name: delivery_daily
     description: >
       Витрина доставки, замена дневных партиций (strategy=partition):
-      incremental dm_partition, партиция day(delivery_date).
+      dbt создаёт структуру, PyIceberg overwrite по дням из Airflow, партиция day(delivery_date).
     columns:
       - name: avg_delivery_minutes
         description: delivery_minutes_sum / timed_movement_count; NULL без измерений.

@@ -179,6 +179,9 @@ DATASETS = {
                 "SKU и название",
                 "concat(CAST(sku AS varchar), ' — ', sku_name)",
             ),
+            calc_column("supplier_label", "Поставщик",
+                        "concat(supplier_bk, ' — ', supplier_name)"),
+            calc_column("dc_label", "РЦ", "concat(dc_bk, ' — ', dc_name)"),
         ],
         "metrics": [
             metric("sum_amount", "Стоимость закупок", "SUM(purchase_amount)", ",.2f"),
@@ -215,7 +218,7 @@ DATASETS = {
             metric(
                 "late_pct",
                 "Нарушения SLA, %",
-                "100.0 * SUM(late_movement_count) / NULLIF(SUM(timed_movement_count), 0)",
+                "100.0000000000 * SUM(late_movement_count) / NULLIF(SUM(timed_movement_count), 0)",
                 ",.2f",
             ),
         ],
@@ -224,7 +227,8 @@ DATASETS = {
         "schema": "datamart",
         "table": "pharmacy_sales_daily",
         "main_dttm": "sales_date",
-        "calc": [],
+        "calc": [calc_column("pharmacy_label", "Аптека",
+                             "concat(pharmacy_bk, ' — ', pharmacy_name)")],
         "metrics": [
             metric("sum_gross", "Продажи", "SUM(gross_sales_amount)", ",.2f"),
             metric("sum_refund", "Возвраты", "SUM(refund_amount)", ",.2f"),
@@ -303,9 +307,11 @@ def ensure_dataset(sp, db_id, spec):
         {k: c[k] for k in COLUMN_FIELDS if k in c and c[k] is not None}
         for c in detail["columns"]
     ]
-    known = {c["column_name"] for c in columns}
+    known = {c["column_name"]: c for c in columns}
     for calc in spec["calc"]:
-        if calc["column_name"] not in known:
+        if calc["column_name"] in known:
+            known[calc["column_name"]].update(calc)
+        else:
             columns.append(dict(calc))
 
     # PUT затирает метрики целиком, но требует id существующих (иначе 422
@@ -363,6 +369,8 @@ def where_eq(col, value):
         "subject": col,
         "operator": "==",
         "operatorId": "EQUALS",
+        "clause": "WHERE",
+        "comparator": value,
         "value": value,
     }
 
@@ -371,13 +379,9 @@ def having_sum_gt(col, value=0):
     # SIMPLE-фильтр с агрегатой попадает в HAVING (движения без известной
     # отгрузки не входят в топ по среднему времени — README ДЗ-3, отчёт 2)
     return {
-        "expressionType": "SIMPLE",
+        "expressionType": "SQL",
         "clause": "HAVING",
-        "subject": col,
-        "operator": ">",
-        "operatorId": "GREATER_THAN",
-        "aggregate": "SUM",
-        "value": value,
+        "sqlExpression": f"SUM({col}) > {int(value)}",
     }
 
 
@@ -391,6 +395,7 @@ def _base(ds, viz, metrics, groupby, filters, row_limit):
         "row_limit": row_limit,
         "color_scheme": "supersetColors",
         "annotation_layers": [],
+        "time_range": "No filter",
     }
 
 
@@ -494,7 +499,7 @@ def bar_params(
 def refresh_chart_params(ds, dag_id):
     # Таблица итогов одной строкой над журналом публикаций ctl.dm_refresh_log
     metrics = [
-        sql_metric("MAX(business_date)", "Бизнес-дата обновления"),
+        sql_metric("max_by(business_date, updated_at)", "Бизнес-дата обновления"),
         sql_metric("max_by(strategy, updated_at)", "Стратегия"),
         sql_metric("max_by(rows_written, updated_at)", "Строк записано", ",.0f"),
         sql_metric("MAX(updated_at)", "Время чекпоинта"),
@@ -514,7 +519,7 @@ MD_PURCHASES = (
     "**Закупки (витрина ДЗ-3).** Единицы: суммы — в валюте фильтра **«Валюта»** "
     "(выбирается ровно одна, по умолчанию RUB); количество — упаковки; "
     "средняя цена = Σстоимость / Σупаковок. Период — фильтр **«Период»** по "
-    "purchase_date (дате заказа), включает обе выбранные даты; без выбора — "
+    "purchase_date (дате заказа), верхняя граница исключается; для включения последнего дня укажите следующий день; без выбора — "
     "вся история витрины. Фильтры объединяются по AND и применяются ко всем "
     "чартам отчёта, включая таблицу итогов. Доля категории считается от "
     "стоимости всех отфильтрованных закупок; средние — отношением сумм.\n\n"
@@ -532,8 +537,8 @@ MD_DELIVERY = (
     "но не в длительности и SLA; при отсутствии измерений среднее и доля не "
     "определены и не заменяются нулём. Направления без измерений не входят "
     "в топ по среднему времени.\n\n"
-    "Период — фильтр **«Период»** по delivery_date (дате приёмки), включает "
-    "обе выбранные даты. Фильтры объединяются по AND и применяются ко всем "
+    "Период — фильтр **«Период»** по delivery_date (дате приёмки), использует "
+    "интервал [начало, следующий день после последнего). Фильтры объединяются по AND и применяются ко всем "
     "чартам отчёта. Бизнес-дата последнего успешного обновления — в таблице "
     "**«Обновление витрины»** (ctl.dm_refresh_log).\n\n"
     "Источник — Iceberg-таблица iceberg.datamart.delivery_daily, наполняется "
@@ -548,8 +553,8 @@ MD_SALES = (
     "к продажам другого периода. «Остальные» = нетто − Rx-нетто; нетто может "
     "быть отрицательным, поэтому круговая диаграмма для этой разбивки не "
     "используется.\n\n"
-    "Период — фильтр **«Период»** по sales_date (дате документа), включает "
-    "обе выбранные даты. Фильтры объединяются по AND и применяются ко всем "
+    "Период — фильтр **«Период»** по sales_date (дате документа), использует "
+    "интервал [начало, следующий день после последнего). Фильтры объединяются по AND и применяются ко всем "
     "чартам отчёта. Бизнес-дата последнего успешного обновления — в таблице "
     "**«Обновление витрины»** (ctl.dm_refresh_log).\n\n"
     "Источник — Iceberg-таблица iceberg.datamart.pharmacy_sales_daily, "
@@ -589,12 +594,12 @@ def build_chart_specs(ds):
                    "category", show_value=True,
                    y_title="Доля в стоимости закупок, %", x_title="Категория"))
     add("p_top_supplier", "purchases", "Закупки — топ-5 поставщиков по стоимости",
-        bar_params(ds["purchases"], ["sum_amount"], "supplier_name",
+        bar_params(ds["purchases"], ["sum_amount"], "supplier_label",
                    orientation="horizontal", sort_by_metric=True, row_limit=5,
                    show_value=True, y_title="Стоимость закупок"))
     add("p_detail", "purchases", "Закупки — детализация SKU × поставщик",
         table_params(ds["purchases"], ["sum_qty", "sum_amount", "avg_price"],
-                     groupby=["sku_label", "supplier_name"]))
+                     groupby=["sku_label", "supplier_label"]))
 
     # ---------------- Отчёт 2: доставка ----------------
     add("d_refresh", "refresh", "Доставка — обновление витрины",
@@ -639,7 +644,7 @@ def build_chart_specs(ds):
         line_params(ds["sales"], ["sum_gross", "sum_refund"], "sales_date", "P1D",
                     markers=False, y_title="Сумма", x_title="Дата документа"))
     add("s_top_pharm", "sales", "Продажи — топ-10 аптек по нетто-продажам",
-        bar_params(ds["sales"], ["sum_net"], "pharmacy_name",
+        bar_params(ds["sales"], ["sum_net"], "pharmacy_label",
                    orientation="horizontal", sort_by_metric=True, row_limit=10,
                    show_value=True, y_title="Нетто-продажи"))
     add("s_refund_ratio", "sales", "Продажи — возвраты к продажам по аптекам",
@@ -647,7 +652,7 @@ def build_chart_specs(ds):
                    [sql_metric(
                        "100.0 * SUM(refund_amount) / NULLIF(SUM(gross_sales_amount), 0)",
                        "Возвраты / продажи, %", ",.2f")],
-                   "pharmacy_name", show_value=True,
+                   "pharmacy_label", show_value=True,
                    y_title="Возвраты / продажи, %", x_title="Аптека"))
     add("s_rx", "sales", "Продажи — нетто-продажи Rx и остальные",
         bar_params(ds["sales"], ["rx_net", "other_net"], "sales_date", "P1D",
@@ -655,7 +660,29 @@ def build_chart_specs(ds):
     add("s_pharm_table", "sales", "Продажи — сравнение аптек",
         table_params(ds["sales"],
                      ["sum_gross", "sum_refund", "sum_net", "sum_receipts", "avg_receipt"],
-                     groupby=["pharmacy_name"]))
+                     groupby=["pharmacy_label"]))
+    # Use the SQL sort metric, separate from the displayed metric.
+    # Equal values are ranked by the underlying business key; the same
+    # ordering drives the top routes and their measured-count table.
+    ranked = {
+        "p_top_sku": ("SUM(purchase_amount)", "MIN(sku)", "sum_amount"),
+        "p_top_supplier": ("SUM(purchase_amount)", "MIN(supplier_bk)", "sum_amount"),
+        "d_top_routes": ("SUM(delivery_minutes_sum) / NULLIF(SUM(timed_movement_count), 0)",
+                         "MIN(dc_bk), MIN(pharmacy_bk)", "avg_hours"),
+        "d_measured": ("SUM(delivery_minutes_sum) / NULLIF(SUM(timed_movement_count), 0)",
+                       "MIN(dc_bk), MIN(pharmacy_bk)", "avg_hours"),
+        "s_top_pharm": ("SUM(net_sales_amount)", "MIN(pharmacy_bk)", "sum_net"),
+    }
+    for chart in charts:
+        if chart["key"] in ranked:
+            value, key, metric_name = ranked[chart["key"]]
+            chart["params"].update({
+                "timeseries_limit_metric": sql_metric(
+                    f"-ROW_NUMBER() OVER (ORDER BY {value} DESC, {key})", "Порядок Top-N"),
+                "order_desc": True,
+                "x_axis_sort_series": metric_name,
+                "x_axis_sort_series_ascending": False,
+            })
     return charts
 
 
@@ -672,12 +699,12 @@ DASHBOARDS = [
             [("p_detail", 12, 65)],
         ],
         "filters": [
-            ("time", "Период", "По purchase_date (дате заказа); включает обе выбранные даты"),
+            ("time", "Период", "По purchase_date (дате заказа); верхняя граница исключается; для включения последнего дня укажите следующий день"),
             ("select", "Валюта", ("purchases", "currency"),
              {"multi": False, "default": ["RUB"], "default_label": "RUB"},
              "Ровно одна валюта; по умолчанию RUB"),
-            ("select", "РЦ", ("purchases", "dc_name"), {}, ""),
-            ("select", "Поставщик", ("purchases", "supplier_name"), {}, ""),
+            ("select", "РЦ", ("purchases", "dc_label"), {}, ""),
+            ("select", "Поставщик", ("purchases", "supplier_label"), {}, ""),
             ("select", "Категория", ("purchases", "category"), {}, ""),
             ("select", "SKU", ("purchases", "sku_label"), {}, ""),
         ],
@@ -695,7 +722,7 @@ DASHBOARDS = [
             [("d_completeness", 12, 50)],
         ],
         "filters": [
-            ("time", "Период", "По delivery_date (дате приёмки); включает обе выбранные даты"),
+            ("time", "Период", "По delivery_date (дате приёмки); верхняя граница исключается; для включения последнего дня укажите следующий день"),
             ("select", "РЦ", ("delivery", "dc_bk"), {}, ""),
             ("select", "Аптека", ("delivery", "pharmacy_bk"), {}, ""),
         ],
@@ -713,13 +740,13 @@ DASHBOARDS = [
             [("s_pharm_table", 12, 65)],
         ],
         "filters": [
-            ("time", "Период", "По sales_date (дате документа); включает обе выбранные даты"),
+            ("time", "Период", "По sales_date (дате документа); верхняя граница исключается; для включения последнего дня укажите следующий день"),
             ("select", "Валюта", ("sales", "currency"),
              {"multi": False, "default": ["RUB"], "default_label": "RUB"},
              "Ровно одна валюта; по умолчанию RUB"),
             ("select", "Регион", ("sales", "region"), {}, ""),
             ("select", "Город", ("sales", "city"), {}, ""),
-            ("select", "Аптека", ("sales", "pharmacy_name"), {}, ""),
+            ("select", "Аптека", ("sales", "pharmacy_label"), {}, ""),
         ],
     },
 ]
@@ -742,7 +769,7 @@ def native_filters(specs, datasets, excluded_chart_ids):
             # бизнес-дата последнего обновления не зависит от фильтров отчёта
             entry = {
                 "id": _filter_id(),
-                "title": title,
+                "name": title,
                 "description": spec[2],
                 "filterType": "filter_time",
                 "targets": [{}],
@@ -754,14 +781,14 @@ def native_filters(specs, datasets, excluded_chart_ids):
             _, _, (ds_key, column), opts, desc = spec
             entry = {
                 "id": _filter_id(),
-                "title": title,
+                "name": title,
                 "description": desc,
                 # Superset 4.1: тип селекта — filter_select (select2 был до 4.x,
                 # реестр плагинов его не знает → «Item with key "select2" is
                 # not registered» в панели фильтров)
                 "filterType": "filter_select",
                 "targets": [
-                    {"datasetUuid": datasets[ds_key]["uuid"], "column": {"name": column}}
+                    {"datasetId": datasets[ds_key]["id"], "column": {"name": column}}
                 ],
                 "defaultDataMask": {
                     "filterState": {
@@ -773,11 +800,17 @@ def native_filters(specs, datasets, excluded_chart_ids):
                     "multiSelect": opts.get("multi", True),
                     "defaultToFirstItem": False,
                     "searchAllOptions": True,
-                    "enableEmptyFilter": False,
+                    "enableEmptyFilter": not opts.get("multi", True),
                     "inverseSelection": False,
                 },
-                "scope": {"rootPath": ["ROOT_ID"], "excluded": []},
+                "scope": {"rootPath": ["ROOT_ID"], "excluded": list(excluded_chart_ids)},
             }
+            if opts.get("default"):
+                entry["defaultDataMask"]["extraFormData"] = {
+                    "filters": [{"col": column, "op": "IN", "val": opts["default"]}]
+                }
+        entry["type"] = "NATIVE_FILTER"
+        entry["cascadeParentIds"] = []
         filters.append(entry)
     return filters
 

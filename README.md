@@ -75,8 +75,11 @@ success. Ctrl+C при просмотре logs закрывает только �
 `docker compose up -d` поднимает и сервисы ДЗ-3: `airflow-db` →
 `airflow-init` (миграция metadata-БД) → `airflow-scheduler` +
 `airflow-webserver`, `superset-db` → `superset-init` → `superset`.
-На работающем стенде ДЗ-2 достаточно того же `up -d` — добавятся только
-новые сервисы.
+Для ревью ДЗ-3 используется новый Compose-проект
+`pharmacy-hw3-reviewed` и новые тома: старый DDS имел другую схему
+(в частности line_cost и состояние доставки). Основные DAG автоматически
+активируются и наполняют витрины через Airflow; сценарная копия стартует
+paused. Подробный запуск Windows/Docker Desktop — [docs/hw3_validation.md](docs/hw3_validation.md).
 
 - Airflow UI: http://localhost:8081 (admin/admin); чекер использует CLI
   внутри `airflow-scheduler`, API-токены не нужны.
@@ -100,7 +103,8 @@ success. Ctrl+C при просмотре logs закрывает только �
   запускается в контейнере superset, см. docstring.
 - DAG лежат в [dags/](dags/) (правила — в dags/README.md), запускают dbt
   по read-only монтированию `dwh/` (target `main`, артефакты в /tmp).
-  Пустые структуры (ctl-журналы, пустой стейт) создаёт сервис `dm-init`;
+  Отсутствующие пустые структуры (ctl-журналы, стейт) создаёт сервис `dm-init`;
+  доставка публикуется native PyIceberg overwrite по дням;
   представления `contract_dm` перестраивает задача `publish` каждого DAG —
   отдельной команды на чистом стенде не требуется.
 
@@ -127,7 +131,7 @@ success. Ctrl+C при просмотре logs закрывает только �
 | PATRONI_API_PASSWORD | patroni | Patroni REST |
 | DATA_SEED | 42 | namespace начального генератора |
 | DEBEZIUM_PASSWORD | debezium | CDC-роль |
-| COMPOSE_PROJECT_NAME | pharmacy-hw1 | существующее имя проекта; -p имеет приоритет |
+| COMPOSE_PROJECT_NAME | pharmacy-hw3-reviewed | существующее имя проекта; -p имеет приоритет |
 
 Trino/Kafka endpoints, MinIO minioadmin/minioadmin и HMS hive/hivepass —
 учебные константы в compose и конфигурации. Список всех подставляемых

@@ -237,7 +237,7 @@ def hold(cur, case_id, business_date, dataset):
 
 
 def release(cur, case_id, business_date, dataset):
-    dm_ctl.refresh_readiness(cur, dataset)
+    dm_ctl.refresh_readiness(cur, dataset, business_date)
     log(f"release {case_id}/{dataset}/{business_date}: готовность подтверждена "
         "реконсиляцией по фактическому DDS (включая пустой день)")
 
@@ -317,7 +317,7 @@ def main():
             # реконсиляция всех трёх датасетов по фактическому DDS
             dm_ctl.ensure_ctl_tables(cur)
             for name in dm_ctl.DATASETS:
-                dm_ctl.refresh_readiness(cur, name)
+                dm_ctl.refresh_readiness(cur, name, business_date)
             log("готовность ctl.dds_readiness актуализирована")
     finally:
         conn.close()

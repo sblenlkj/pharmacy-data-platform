@@ -1,12 +1,10 @@
-{{ config(materialized='view', tags=['dm_prep_delivery']) }}
+{{ config(materialized='table', tags=['dm_prep_delivery']) }}
 
 -- Текущий снимок DDS для витрины доставки: только transfer из dc в pharmacy,
 -- дата приёмки — календарный день moved_at в Europe/Moscow, срез до
--- бизнес-даты включительно. duration_ms — длительность приёмки от отгрузки
--- в миллисекундах (date_diff('millisecond') точен для микросекундных
--- исходных таймстемпов; суб-мс данные источника не используют).
--- NULL = отгрузка неизвестна: входит в количество и объём, но не в
--- длительности и SLA.
+-- бизнес-даты включительно. Полные микросекунды из timestamp(6):
+-- date_diff по целым секундам + дробные части, округлённые до мкс.
+-- NULL = неизвестная отгрузка.
 select
     m.movement_bk,
     {{ dm_day('m.moved_at') }} as delivery_date,
@@ -15,8 +13,13 @@ select
     m.qty,
     case
         when m.dispatched_at is null then null
-        else date_diff('millisecond', m.dispatched_at, m.moved_at)
-    end as duration_ms
+        else date_diff('second', date_trunc('second', m.dispatched_at),
+                                 date_trunc('second', m.moved_at)) * 1000000
+             + cast(round((to_unixtime(m.moved_at)
+                         - to_unixtime(date_trunc('second', m.moved_at))) * 1000000) as bigint)
+             - cast(round((to_unixtime(m.dispatched_at)
+                         - to_unixtime(date_trunc('second', m.dispatched_at))) * 1000000) as bigint)
+    end as duration_us
 from {{ source('dds', 'fact_movement') }} m
 where m.movement_type = 'transfer'
   and m.src_type = 'dc'

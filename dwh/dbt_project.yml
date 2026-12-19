@@ -43,14 +43,14 @@ models:
       +materialized: view
       +schema: contract_dwh
     dm_staging:
-      # Слой витрин ДЗ-3: снимки DDS — view, скоупы/кандидаты/стейт — table
+      # Слой витрин ДЗ-3: снимки DDS, скоупы/кандидаты/стейт — table
       # (стейт перестраивается checkpoint-задачей после успешной публикации).
       +materialized: table
       +schema: dm_staging
       +tags: ['dm_mart']
     datamart:
-      # Физические витрины: закупки — table (полный пересчёт), доставка/
-      # продажи — incremental с кастомными стратегиями (macros/dm.sql).
+      # Физические витрины: закупки — table (полный пересчёт), доставка —
+      # dbt-кандидат + PyIceberg overwrite, продажи — incremental delete/insert.
       +schema: datamart
       +tags: ['dm_mart']
     contract_dm:

@@ -144,3 +144,17 @@ BI Superset и механика DQ-задачи дорабатывались с 
 (сценарий: automatic 13/13), журнал запуска —
 [reports/hw02-startup-reviewed.log](../reports/hw02-startup-reviewed.log);
 старые результаты выше относятся к предыдущим версиям.
+
+### Дополнение по ревью ДЗ-3
+
+- Apache PyIceberg: native partial overwrite с предикатом, API таблицы/транзакции:
+  https://py.iceberg.apache.org/api/#partial-overwrites
+  https://py.iceberg.apache.org/reference/pyiceberg/table/
+- Hive catalog и S3 endpoint/region/addressing:
+  https://py.iceberg.apache.org/configuration/
+- Trino DECIMAL: scale результата деления определяется типами операндов:
+  https://trino.io/docs/current/functions/decimal.html
+- Superset Select native-filter: enableEmptyFilter означает обязательный выбор:
+  https://github.com/apache/superset/blob/master/superset-frontend/src/filters/components/Select/controlPanel.ts
+- Superset time range: включительное начало, исключительная верхняя граница:
+  https://github.com/apache/superset/issues/12784

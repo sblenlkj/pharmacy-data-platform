@@ -5,8 +5,8 @@
 `iceberg.dm_staging`. Контрактные VIEW `contract_dm` только отображают
 поля физических таблиц и в бизнес-коде не используются.
 
-Слой реализован моделями dbt (бонус +1): `dwh/models/dm_staging/` →
-`dwh/models/datamart/` → `dwh/models/contract_dm/`. DDS читается через
+Расчёт всех трёх кандидатов реализован моделями dbt (заявка на бонус +1): `dwh/models/dm_staging/` →
+`dwh/models/datamart/` → `dwh/models/contract_dm/`. Публикация доставки использует PyIceberg в Airflow. DDS читается через
 `source()` (не `ref()`): селекторы загрузчика DDS (`stg_source_state+`,
 `stg_<topic>+`) не затягивают витрины в загрузку порций — наполнение
 выполняют только задачи Airflow (проверено `dbt ls`).
@@ -72,7 +72,7 @@
 | Витрина | Стратегия | Механика dbt/Iceberg | Обнаружение затронутой области |
 |---|---|---|---|
 | Закупки | полный пересчёт всей истории до business_date | `purchase_daily` — materialization `table` (полная пересборка из кандидата), партиция `month(purchase_date)` | — (вся история) |
-| Доставка | замена дневных партиций затронутых дней; пустой день — очистка партиции | `delivery_daily` — incremental + кастомная стратегия `dm_partition`: `DELETE ... WHERE delivery_date IN (скоуп)` + `INSERT` (dbt-trino исполняет операторы одной сессией), партиция `day(delivery_date)` | `dm_delivery_scope` — full outer join текущего снимка `dm_movement_current` и стейта `dm_state_delivery` по `movement_bk` + `IS DISTINCT FROM` значимых полей |
+| Доставка | замена дневных партиций затронутых дней; пустой день — очистка партиции | `delivery_daily` — dbt создаёт пустую таблицу, `dags/dm_iceberg.py` вызывает native Iceberg `overwrite` с явным предикатом всех дней скоупа, партиция `day(delivery_date)` | `dm_delivery_scope` — full outer join текущего снимка `dm_movement_current` и стейта `dm_state_delivery` по `movement_bk` + `IS DISTINCT FROM` значимых полей |
 | Продажи | delete/insert по составным ключам (sales_date, pharmacy_bk, currency) | `pharmacy_sales_daily` — incremental + стратегия `dm_delete_insert`: `DELETE ... WHERE EXISTS (ключ в скоупе)` + `INSERT`, партиция `month(sales_date)` | `dm_sales_scope` — диф снимков строк чеков по (`receipt_bk`,`line_no`) + все ключи аптек с изменившимися атрибутами (`dm_state_pharmacy`) |
 
 - Общего `updated_at` в DDS нет (запрещено предполагать) — сравнение снимков
@@ -80,30 +80,34 @@
   колонкам); полное чтение DDS для поиска изменений допустимо (условие ДЗ).
 - Перенос даты/ключа: диф даёт старую И новую группу — скоуп содержит обе;
   исчезновение последнего факта оставляет ключ в скоупе, в кандидате строки
-  нет → DELETE удаляет агрегат, ничего не вставляется. Незатронутые дни/ключи
-  не перепубликуются (пустой скоуп = пустой DELETE+INSERT — повтор без
-  изменений и дублей). MERGE не используется.
+  нет → overwrite очищает день доставки или DELETE удаляет группу продаж.
+  Незатронутые дни/ключи не перепубликуются. Replay повторно включает
+  область исходной порции, даже если диф пуст. MERGE в витринах не используется.
 - Исправления произвольной давности обрабатываются (не «только вчера»).
 
 ### Конвейер запуска (теги dbt; вызовы DAG — dags/README.md)
 
 | Шаг DAG | Закупки | Доставка | Продажи |
 |---|---|---|---|
-| подготовка | `dm_prep_purchases` (кандидат) | `dm_prep_delivery` (снимок view + скоуп + кандидат) | `dm_prep_sales` (2 снимка view + скоуп + кандидат) |
-| публикация | `dm_publish_purchases` + `dm_contract_purchases` | `dm_publish_delivery` + `dm_contract_delivery` | `dm_publish_sales` + `dm_contract_sales` |
+| подготовка | `dm_prep_purchases` (кандидат) | `dm_prep_delivery` (снимок table + скоуп + кандидат) | `dm_prep_sales` (2 снимка table + скоуп + кандидат) |
+| публикация | `dm_publish_purchases` + `dm_contract_purchases` | dbt bootstrap при отсутствии, PyIceberg overwrite, `dm_contract_delivery` | `dm_publish_sales` + `dm_contract_sales` |
 | checkpoint | — (журнал) | `dm_state_delivery` | `dm_state_sales` (строки + аптеки) |
 
-Первый запуск витрины строит таблицу CTAS-ом из кандидата (полная история —
-стейт исходно пуст). Бизнес-дата передаётся `--vars '{"dm_business_date":
-"..."}'` и «запекается» в снимки-view подготовки; стейт читается скоупом
-как `source()` (не `ref()`), чтобы prepare не перестраивал стейт до
-публикации. Пустой стейт создаёт сервис `dm-init` (compose, dbt с
-бизнес-датой 1970-01-01) вместе с ctl-таблицами (`dwh/ddl/01_dm_ctl.sql`,
-`scripts/hw03/apply_dm_ddl.py`) — «пустые структуры» до старта Airflow.
+Первый запуск закупок/продаж строит таблицу CTAS-ом из кандидата.
+У доставки dbt создаёт пустую таблицу, writer публикует все дни скоупа.
+Бизнес-дата передаётся через dbt vars; текущие снимки являются физическими
+staging-таблицами и фиксируются на шаге prep. Checkpoint читает именно их.
+Стейт читается скоупом как source(), чтобы prepare не перестраивал его.
+dm-init создаёт только отсутствующие пустые стейт-таблицы с
+dm_bootstrap_empty=true; уже существующий checkpoint сохраняется.
 
 ## Границы транзакций и восстановление
 
 - Подготовка staging отделена от публикации и сохраняется для retry после сбоя.
+- В ctl.dm_publish_pending до записи сохраняется область работ. Новый run
+  после сбоя добавит её в скоуп. Checkpoint очищает pending только после
+  обновления стейта и журнала. Для mode=replay читается также исходный
+  scope_json по batch_id из ctl.dm_refresh_log.
 - Checkpoint (строка `ctl.dm_refresh_log`, `dm_checkpoint` витрины) — строго
   после успешной публикации; retry не дублирует строку журнала.
 - Контролируемый сбой `dag_run.conf.test_fail_once="after_publish"`: исключение
@@ -138,7 +142,7 @@ doc_type, согласованность заголовка чека), бизн�
 Запускаются DQ-задачей DAG до публикации (`dbt test --select
 tag:dm_dq_<mart>`); dwh-init исключает их (`--exclude tag:dm_mart`).
 
-## Верификация проекта (2026-12-13, до внедрения DAG)
+## Историческая верификация команды (2026-12-13, до ревью)
 
 Ручная эмуляция задач DAG (tools-контейнер, те же dbt-вызовы, бизнес-дата
 2026-10-03) на рабочем стенде:

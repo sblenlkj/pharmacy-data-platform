@@ -11,7 +11,7 @@ from pathlib import Path
 import runpy
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 import duckdb
 from jinja2 import Environment, StrictUndefined
@@ -281,13 +281,15 @@ class BatchProtocolTests(unittest.TestCase):
 
     def test_failed_dbt_does_not_advance_watermarks(self):
         statuses = []
-        with patch.dict(self.g, prepare_batch=lambda *a: (self.ranges,None,False),
+        conn = Mock()
+        with patch.object(self.g["dm_ctl"], "mark_loading") as mark_loading, patch.dict(self.g, prepare_batch=lambda *a: (self.ranges,None,False),
                         validate_events=lambda *a: None,
                         run_dbt=lambda *a: (False,[]),
                         set_batch_status=lambda c,b,s: statuses.append(s),
                         advance_positions=lambda *a: self.fail("watermarks must not advance")):
             with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(ValueError,"dbt failed"):
-                self.ns["load_batch"](None,"failing",False)
+                self.ns["load_batch"](conn,"failing",False)
+            mark_loading.assert_called_once_with(conn.cursor.return_value)
         self.assertEqual(statuses,["failed"])
 
     def test_concurrent_loader_is_rejected(self):

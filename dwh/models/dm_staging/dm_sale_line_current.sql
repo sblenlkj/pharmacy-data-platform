@@ -1,4 +1,4 @@
-{{ config(materialized='view', tags=['dm_prep_sales']) }}
+{{ config(materialized='table', tags=['dm_prep_sales']) }}
 
 -- Текущий снимок DDS для витрины продаж: значимые поля строк чеков
 -- (business key receipt_bk + line_no) со срезом до бизнес-даты.

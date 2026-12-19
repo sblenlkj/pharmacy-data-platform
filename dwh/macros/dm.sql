@@ -21,7 +21,9 @@
 {# Верхняя граница входного среза: факты до business_date включительно
    («вся доступная история <= end» эталона чекера). #}
 {% macro dm_not_after(expr) -%}
-    {%- if dm_bd() != '' -%}
+    {%- if var('dm_bootstrap_empty', false) -%}
+and false
+    {%- elif dm_bd() != '' -%}
 and {{ dm_day(expr) }} <= date '{{ dm_bd() }}'
     {%- endif -%}
 {%- endmacro %}
@@ -43,18 +45,23 @@ and {{ dm_day(expr) }} <= date '{{ dm_bd() }}'
  включая старые (перенос даты/ключа) и исчезнувшие группы.
 #}
 
-{# Доставка: замена дневных партиций. Iceberg day(delivery_date) — DELETE
-   затронутых дней (файлы партиций) + INSERT кандидата. День из скоупа без
-   строк кандидата очищается (dynamic overwrite пустым набором этого
-   не гарантирует — условие ДЗ). #}
+{# A delivery model is bootstrapped empty by dbt. The Airflow publish task
+   then replaces the explicit partition scope using PyIceberg. Refuse any
+   accidental incremental dbt run rather than silently use DELETE/INSERT. #}
 {% macro get_incremental_dm_partition_sql(arg_dict) -%}
-    {%- set target = arg_dict["target_relation"] -%}
-    {%- set temp = arg_dict["temp_relation"] -%}
-    {%- set cols = arg_dict["dest_columns"] | map(attribute="name") | join(", ") -%}
-delete from {{ target }}
-where delivery_date in (select delivery_date from {{ ref('dm_delivery_scope') }});
-insert into {{ target }} ({{ cols }})
-select {{ cols }} from {{ temp }}
+    {{ exceptions.raise_compiler_error("Delivery publication requires the Airflow PyIceberg writer") }}
+{%- endmacro %}
+
+{# Merge previously attempted and replayed publication scopes into the diff.
+   Values are supplied by the DAG as arrays of strings, never SQL fragments. #}
+{% macro dm_saved_scope(columns) -%}
+    {% for key in var('dm_saved_scope', []) %}
+        union all
+        select
+        {% for column in columns %}
+            cast('{{ key[loop.index0] | replace("'", "''") }}' as {{ 'date' if loop.first else 'varchar' }}){% if not loop.last %}, {% endif %}
+        {% endfor %}
+    {% endfor %}
 {%- endmacro %}
 
 {# Продажи: delete/insert по затронутым составным ключам. MERGE не

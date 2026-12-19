@@ -1,20 +1,16 @@
-# Локальный override СЦЕНАРНОЙ КОПИИ стенда ДЗ-3 (задача 4, checker
-# --scenario/--dq): отдельный Compose-проект `docker compose -p hw3s
-# -f docker-compose.yml -f docker-compose.scenario.yml ...` с клоном данных
-# основного стенда (тома minio-data + hms-db-data) и СВЕЖЕЙ metadata-БД
-# Airflow (DAG-и исходно paused — требование сценарного режима). CDC-конвейер
-# (postgres/patroni/kafka/cdc-ingest, dwh-init/dm-init) не поднимается:
-# DDS уже материализован в клоне, фоновые загрузки исключены.
-#
-# Порты: trino публикуется на 0.0.0.0:18080 — чекер запускается из WSL,
-# где loopback-порты Docker Desktop недоступны (RST), а шлюз Windows-NAT
-# (например 172.25.160.1) принимает соединения только к портам, связанным
-# со всеми интерфейсами; manifest сценарной копии указывает этот host:port.
-# minio/webserver переносатся, чтобы не конфликтовать с основным стендом.
+# Disposable Compose project hw3s (run after stopping the main project).
+# Initialize DDS from the normal source pipeline, then stop CDC before
+# running the scenario checker. No live volume/HMS copies are required.
 services:
-  minio:
-    ports: !override []            # 9000/9001 заняты основным стендом
   trino:
-    ports: !override ['18080:8080']
+    ports: !override ['127.0.0.1:18080:8080']
   airflow-webserver:
-    ports: !override ['18081:8080']
+    ports: !override ['127.0.0.1:18081:8080']
+    environment:
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'true'
+  airflow-scheduler:
+    environment:
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'true'
+  airflow-init:
+    environment:
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'true'

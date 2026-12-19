@@ -22,3 +22,9 @@ from {{ ref('dm_purchase_candidate') }} where sku_name is null
 union all
 select purchase_date, supplier_bk, dc_bk, sku, currency, 'null_category' as violation
 from {{ ref('dm_purchase_candidate') }} where category is null
+union all
+select purchase_date, supplier_bk, dc_bk, sku, currency, 'null_required' as violation
+from {{ ref('dm_purchase_candidate') }}
+where supplier_bk is null or dc_bk is null or sku is null or currency is null
+   or purchase_line_count is null or purchase_qty is null or purchase_amount is null
+   or (purchase_qty > 0 and avg_unit_cost is null)

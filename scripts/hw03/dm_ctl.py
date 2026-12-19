@@ -14,6 +14,8 @@ Europe/Moscow, полуоткрытые интервалы): его исполь
 (репозиторий смонтирован read-only и в tools, и в airflow — ADR-012).
 """
 import re
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -58,7 +60,7 @@ def refresh_readiness_sql(dataset):
     """MERGE журнала готовности по фактическому DDS (реконсиляция).
 
     Для каждого дня — с фактами или пустого — в диапазоне наблюдения
-    [первый факт, сегодня], а также каждого дня, уже отмеченного в журнале
+    [первый факт, confirmed_through], а также каждого дня, уже отмеченного в журнале
     этого dataset (исчезнувшие дни пересчитываются в 0), пишется
     status='ready' с фактическим row_count. Пустые дни подтверждаются
     потому, что завершившаяся порция загрузчика их не заполнила
@@ -78,14 +80,17 @@ USING (
     FROM (
         SELECT business_date FROM iceberg.ctl.dds_readiness WHERE dataset = ?
         UNION
+        SELECT CAST(? AS date)
+        UNION
         SELECT cast(date_add('day', u.n, b.first_fact_day) AS date) AS business_date
         FROM (
             SELECT (SELECT min({day}) FROM iceberg.{schema}.{table}) AS first_fact_day
         ) b
         CROSS JOIN UNNEST(sequence(
-            0, greatest(coalesce(date_diff('day', b.first_fact_day, current_date), -1), -1)
+            0, greatest(coalesce(date_diff('day', b.first_fact_day, CAST(? AS date)), -1), -1)
         )) AS u(n)
         WHERE b.first_fact_day IS NOT NULL
+          AND date_add('day', u.n, b.first_fact_day) <= CAST(? AS date)
     ) days
     LEFT JOIN (
         SELECT {day} AS business_date, count(*) AS n
@@ -103,7 +108,19 @@ WHEN NOT MATCHED THEN INSERT
 """.strip()
 
 
-def refresh_readiness(cursor, dataset):
-    """Обновить готовность одного dataset в журнале (см. refresh_readiness_sql)."""
-    cursor.execute(refresh_readiness_sql(dataset), [dataset, dataset])
+def observation_day():
+    return datetime.now(ZoneInfo("Europe/Moscow")).date().isoformat()
+
+
+def mark_loading(cursor):
+    cursor.execute("UPDATE iceberg.ctl.dds_readiness SET status='loading', "
+                   "updated_at=current_timestamp(6)")
+    cursor.fetchall()
+
+
+def refresh_readiness(cursor, dataset, confirmed_through):
+    """Called only after a known successful load/fixture, with its coverage date."""
+    through = date.fromisoformat(str(confirmed_through)).isoformat()
+    cursor.execute(refresh_readiness_sql(dataset),
+                   [dataset, dataset, through, through, through])
     cursor.fetchall()

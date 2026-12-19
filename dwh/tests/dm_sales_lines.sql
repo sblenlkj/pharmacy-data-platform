@@ -22,3 +22,20 @@ having count(distinct sales_date) > 1
     or count(distinct pharmacy_bk) > 1
     or count(distinct doc_type) > 1
     or count(distinct currency) > 1
+union all
+select receipt_bk, line_no, 'null_required_input' as violation
+from {{ source('dds','fact_sale_line') }} f
+where receipt_dt is null or ((receipt_bk is null or line_no is null
+   or pharmacy_bk is null or currency is null or doc_type is null
+   or quantity is null or unit_price is null or line_discount is null or is_rx_snapshot is null)
+   {{ dm_not_after('f.receipt_dt') }})
+union all
+select receipt_bk, line_no, 'duplicate_fact_key' as violation
+from {{ ref('dm_sale_line_current') }}
+group by 1,2 having count(*) > 1
+union all
+select c.receipt_bk, c.line_no, 'missing_pharmacy' as violation
+from {{ ref('dm_sale_line_current') }} c
+where not exists (
+    select 1 from {{ ref('dm_pharmacy_current') }} p where p.pharmacy_bk = c.pharmacy_bk
+)

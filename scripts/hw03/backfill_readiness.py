@@ -50,8 +50,14 @@ def main():
         cur = conn.cursor()
         applied = dm_ctl.ensure_ctl_tables(cur)
         print(f"backfill_readiness: применён 01_dm_ctl.sql ({applied} DDL)", flush=True)
+        cur.execute("SELECT count_if(status='success'), count_if(status <> 'success') "
+                    "FROM iceberg.ctl.load_batches")
+        successful, pending = cur.fetchone()
+        if not successful or pending:
+            raise SystemExit("Нет подтверждённого завершённого DDS: сначала восстановите загрузку")
+        confirmed_through = dm_ctl.observation_day()
         for dataset in dm_ctl.DATASETS:
-            dm_ctl.refresh_readiness(cur, dataset)
+            dm_ctl.refresh_readiness(cur, dataset, confirmed_through)
             print(f"backfill_readiness: {dataset} — готовность обновлена", flush=True)
         cur.execute("SELECT dataset, count(*) FROM iceberg.ctl.dds_readiness "
                     "GROUP BY 1 ORDER BY 1")

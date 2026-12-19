@@ -2,9 +2,8 @@
 
 Замена дневных партиций Iceberg (day(delivery_date)): скоуп — дни, затронутые
 изменениями DDS с последней успешной публикации (сравнение снимков по
-business key, переносы дат дают оба дня); публикация выполняет DELETE
-затронутых дней + INSERT кандидата одной сессией Trino, пустой день
-очищается явно. Имя продублировано в hw03_submission.yaml
+business key, переносы дат дают оба дня); Airflow вызывает PyIceberg
+overwrite с явным предикатом дней, включая дни без строк кандидата. Имя продублировано в hw03_submission.yaml
 (airflow.dags.deliveries).
 """
 from dm_lib import build_datamart_dag

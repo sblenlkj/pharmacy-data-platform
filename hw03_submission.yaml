@@ -20,10 +20,10 @@ target:
 airflow:
   compose_files: [docker-compose.yml]
   service: airflow-scheduler
-  # 780 с покрывает худший случай: запуск в очереди за суточным scheduled
-  # run-ом (ограничен dagrun_timeout=600) + собственное выполнение (~150 с,
+  # 1500 с покрывает худший случай: запуск в очереди за суточным scheduled
+  # run-ом (ограничен dagrun_timeout=1200) + собственное выполнение (~150 с,
   # измерено на стенде); обычные запуски укладываются в ~90–160 с.
-  timeout_seconds: 780
+  timeout_seconds: 1500
   poll_seconds: 2
   dags:
     purchases: dm_purchase_full
@@ -52,8 +52,7 @@ commands:
 
 scenario:
   # Включать disposable: true только на отдельной учебной копии стенда.
-  # Сценарная копия для локальной проверки: проект hw3s
-  # (docker-compose.yml + docker-compose.scenario.yml, клон данных основного
-  # стенда, свежая metadata-БД Airflow с paused DAG-ами) — манифест
-  # hw03_submission.scenario.yaml.
+  # Сценарная копия: отдельный проект hw3s на новых томах,
+  # docker-compose.yml + docker-compose.scenario.yml.
+  # Манифест hw03_submission.scenario.yaml.
   disposable: false

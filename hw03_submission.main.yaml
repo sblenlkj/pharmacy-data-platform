@@ -1,10 +1,8 @@
 version: 1
 
-# Локальный вариант для запуска чекера из WSL против ОСНОВНОГО стенда:
-# Trino опубликован на 0.0.0.0:18082 (docker-compose.hostnet.yml), доступ
-# через шлюз WSL 172.25.160.1 — см. комментарий там. Содержимое идентично
-# hw03_submission.yaml, отличается только адрес target. Преподавателю
-# сдавать по hw03_submission.yaml.
+# Необязательный манифест для hostnet override (порт 18082).
+# Основной Windows Desktop запуск: hw03_submission.yaml.
+# При запуске из WSL при необходимости укажите адрес собственного Windows-хоста.
 
 team:
   members:
@@ -17,19 +15,19 @@ team:
 
 target:
   engine: trino
-  host: 172.25.160.1
+  host: localhost
   port: 18082
   user: checker
   catalog: iceberg
   http_scheme: http
 
 airflow:
-  compose_files: [docker-compose.yml]
+  compose_files: [docker-compose.yml, docker-compose.hostnet.yml]
   service: airflow-scheduler
-  # 780 с покрывает худший случай: запуск в очереди за суточным scheduled
-  # run-ом (ограничен dagrun_timeout=600) + собственное выполнение (~150 с,
+  # 1500 с покрывает худший случай: запуск в очереди за суточным scheduled
+  # run-ом (ограничен dagrun_timeout=1200) + собственное выполнение (~150 с,
   # измерено на стенде); обычные запуски укладываются в ~90–160 с.
-  timeout_seconds: 780
+  timeout_seconds: 1500
   poll_seconds: 2
   dags:
     purchases: dm_purchase_full

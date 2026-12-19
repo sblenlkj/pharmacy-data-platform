@@ -41,3 +41,11 @@ CREATE TABLE IF NOT EXISTS iceberg.ctl.dm_dq_results (
     sample_keys     varchar,                     -- JSON-массив ключей-примеров
     checked_at      timestamp(6) with time zone
 );
+
+-- The scope is committed before touching the mart and kept until successful
+-- checkpoint. Even a new run after exhausted retries can repair this scope.
+CREATE TABLE IF NOT EXISTS iceberg.ctl.dm_publish_pending (
+    dag_id     varchar,
+    run_id     varchar,
+    scope_json varchar
+);

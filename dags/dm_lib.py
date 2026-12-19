@@ -195,6 +195,10 @@ def poke_dds_readiness(dataset, **context):
     """
     bd = resolve_business_date(context)
     with closing(trino_connect()) as conn:
+        pending = scalar(conn, "SELECT count(*) FROM iceberg.ctl.load_batches WHERE status <> 'success'")
+        if pending:
+            log.info("Есть незавершённая загрузка DDS — ждём")
+            return False
         rows = query(conn, "SELECT status, row_count FROM iceberg.ctl.dds_readiness "
                            "WHERE dataset = ? AND business_date = CAST(? AS date)",
                      [dataset, bd])
@@ -216,10 +220,31 @@ def poke_dds_readiness(dataset, **context):
 
 # ------------------------------------------------------------- подготовка
 
+def saved_scope(conn, dataset, context):
+    """Pending work survives a failed DagRun; replay reuses its batch scope."""
+    dag_id = MARTS[dataset]["dag_id"]
+    rows = query(conn, "SELECT scope_json FROM iceberg.ctl.dm_publish_pending "
+                       "WHERE dag_id = ?", [dag_id])
+    if conf_of(context).get("mode") == "replay":
+        batch_id = conf_of(context).get("batch_id")
+        previous = query(conn, "SELECT scope_json FROM iceberg.ctl.dm_refresh_log "
+                               "WHERE dag_id = ? AND batch_id = ? AND status = 'success'",
+                         [dag_id, batch_id])
+        if not previous:
+            raise AirflowException(f"Не найдена успешная порция для replay: {batch_id}")
+        rows += previous
+    return [list(key) for key in sorted({
+        tuple(key) for row in rows for key in json.loads(row["scope_json"])
+    })]
+
+
 def prep_staging(dataset, **context):
     """Пересобрать staging витрины (снимки/скоуп/кандидат) — сохраняется
     для retry публикации после сбоя; стейт публикации здесь не трогается."""
-    run_dbt(context, "run", "--select", MARTS[dataset]["prep_select"])
+    with closing(trino_connect()) as conn:
+        scope = saved_scope(conn, dataset, context)
+    run_dbt(context, "run", "--select", MARTS[dataset]["prep_select"],
+            extra_vars={"dm_saved_scope": scope})
 
 
 # ---------------------------------------------------------------------- DQ
@@ -280,12 +305,41 @@ def publish_mart(dataset, **context):
     (dbt run тегов dm_publish_<mart> + dm_contract_<mart>; общие VIEW
     журналов ctl несут все три тега и создаются первым же запуском DAG-а).
 
-    Повторный запуск реально выполняет запись (delete+insert по тому же
-    скоупу / полный пересчёт) — пропуска по batch_id нет. Контролируемый
+    Повторный запуск реально выполняет запись (overwrite партиций,
+    delete/insert по ключам или полный пересчёт) — пропуска по batch_id нет. Контролируемый
     сбой test_fail_once=after_publish: исключение на ПЕРВОЙ попытке после
     записи витрины, до checkpoint (проверка восстановления чекером).
     """
-    run_dbt(context, "run", "--select", MARTS[dataset]["publish_select"])
+    cfg = MARTS[dataset]
+    run_id = context["run_id"]
+    if cfg["scope_table"]:
+        # Persist the union scope BEFORE the first physical write. Even if
+        # all task retries fail, a new run repairs pending keys/partitions.
+        with closing(trino_connect()) as conn:
+            scope_json, _ = _checkpoint_scope(conn, dataset)
+            execute(conn, """
+                MERGE INTO iceberg.ctl.dm_publish_pending t
+                USING (VALUES (?, ?, ?)) s(dag_id, run_id, scope_json)
+                ON t.dag_id = s.dag_id
+                WHEN MATCHED THEN UPDATE SET run_id = s.run_id, scope_json = s.scope_json
+                WHEN NOT MATCHED THEN INSERT VALUES (s.dag_id, s.run_id, s.scope_json)
+            """, [cfg["dag_id"], run_id, scope_json])
+
+    if dataset == "deliveries":
+        from dm_iceberg import overwrite_delivery_partitions
+        with closing(trino_connect()) as conn:
+            exists = scalar(conn, "SELECT count(*) FROM iceberg.information_schema.tables "
+                                  "WHERE table_schema='datamart' AND table_name='delivery_daily'")
+        if not exists:
+            run_dbt(context, "run", "--select", "tag:dm_publish_delivery")
+        with closing(trino_connect()) as conn:
+            dates = [r["delivery_date"] for r in query(
+                conn, "SELECT delivery_date FROM iceberg.dm_staging.dm_delivery_scope")]
+            written = overwrite_delivery_partitions(conn, dates, run_id)
+            log.info("Iceberg partition overwrite: dates=%s, rows=%s", dates, written)
+        run_dbt(context, "run", "--select", "tag:dm_contract_delivery")
+    else:
+        run_dbt(context, "run", "--select", cfg["publish_select"])
     if conf_of(context).get("test_fail_once") == "after_publish" \
             and context["ti"].try_number == 1:
         raise AirflowException(
@@ -316,10 +370,10 @@ def _checkpoint_scope(conn, dataset):
 def checkpoint_mart(dataset, **context):
     """Checkpoint СТРОГО после успешной публикации:
 
-    1) перестроить стейт витрины (снимок DDS на момент публикации — скоуп
+    1) перестроить стейт витрины (снимок staging, подготовленный до DQ — скоуп
        следующего запуска; полный пересчёт стейта не ведёт);
     2) одна строка ctl.dm_refresh_log на dag_id/run_id (retry не дублирует:
-       DELETE+INSERT по ключу запуска). Попытки до успешной публикации
+       MERGE по ключу запуска). Попытки до успешной публикации
        сюда не доходят — журнал остаётся честным.
     """
     cfg = MARTS[dataset]
@@ -331,11 +385,21 @@ def checkpoint_mart(dataset, **context):
         run_dbt(context, "run", "--select", cfg["state_select"])
     with closing(trino_connect()) as conn:
         scope_json, rows_written = _checkpoint_scope(conn, dataset)
-        execute(conn, "DELETE FROM iceberg.ctl.dm_refresh_log "
-                      "WHERE dag_id = ? AND run_id = ?", [dag_id, run_id])
-        execute(conn, "INSERT INTO iceberg.ctl.dm_refresh_log VALUES "
-                      "(?, ?, ?, CAST(? AS date), 'success', ?, ?, ?, current_timestamp(6))",
-                [dag_id, run_id, batch_id, bd, cfg["strategy"], scope_json, rows_written])
+        execute(conn, """
+            MERGE INTO iceberg.ctl.dm_refresh_log t
+            USING (VALUES (?, ?, ?, CAST(? AS date), ?, ?, ?))
+                s(dag_id, run_id, batch_id, business_date, strategy, scope_json, rows_written)
+            ON t.dag_id = s.dag_id AND t.run_id = s.run_id
+            WHEN MATCHED THEN UPDATE SET batch_id = s.batch_id,
+                business_date = s.business_date, status = 'success',
+                strategy = s.strategy, scope_json = s.scope_json,
+                rows_written = s.rows_written, updated_at = current_timestamp(6)
+            WHEN NOT MATCHED THEN INSERT VALUES (
+                s.dag_id, s.run_id, s.batch_id, s.business_date, 'success',
+                s.strategy, s.scope_json, s.rows_written, current_timestamp(6))
+        """, [dag_id, run_id, batch_id, bd, cfg["strategy"], scope_json, rows_written])
+        execute(conn, "DELETE FROM iceberg.ctl.dm_publish_pending WHERE dag_id = ? AND run_id = ?",
+                [dag_id, run_id])
     log.info("checkpoint %s/%s: batch=%s, strategy=%s, scope=%s, rows_written=%s",
              dag_id, run_id, batch_id, cfg["strategy"], scope_json, rows_written)
 
@@ -350,8 +414,8 @@ def checkpoint_mart(dataset, **context):
 # сенсор (загрузчик подтверждает пустые дни после последнего факта —
 # scripts/hw03/dm_ctl.py) и быстро освобождает слот max_active_runs=1;
 # застрявший run гарантированно завершает dagrun_timeout.
-START_DATE = pendulum.datetime(2026, 12, 1, tz=MSK)
-DAGRUN_TIMEOUT = timedelta(seconds=600)
+START_DATE = pendulum.datetime(2025, 1, 1, tz=MSK)
+DAGRUN_TIMEOUT = timedelta(seconds=1200)
 
 
 def build_datamart_dag(dataset):

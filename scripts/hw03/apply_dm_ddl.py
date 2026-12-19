@@ -2,10 +2,9 @@
 """Применить DDL служебного слоя витрин (dwh/ddl/01_dm_ctl.sql) + пустой
 bootstrap стейта витрин.
 
-Идемпотентно (IF NOT EXISTS). Создаёт только пустые структуры — никакого
-наполнения витрин вне Airflow: ctl-таблицы останутся пустыми, стейт-таблицы
-dm_staging.dm_state_* создаются пустыми (бизнес-дата 1970-01-01 отсекает все
-факты), чтобы первый запуск DAG-а опубликовал полную историю. Пустые
+Идемпотентно. Создаёт только отсутствующие ctl-таблицы и пустой стейт;
+существующий checkpoint сохраняется. Флаг dm_bootstrap_empty исключает
+данные при создании стейта, публикация выполняется только Airflow. Пустые
 таблицы витрин datamart.* создаёт сам dbt при первой публикации DAG-ом.
 """
 import os
@@ -22,10 +21,9 @@ DBT_ARGS = [
     "--log-path", "/tmp/dwh-dbt-logs",
     "--no-use-colors",
 ]
-STATE_TAG_SELECT = "+tag:dm_state_delivery +tag:dm_state_sales"
-# Дата до любых фактов: текущие снимки DDS пусты → стейт пуст → первый
-# запуск DAG считает весь DDS «новым» и опубликует полную историю.
-EMPTY_STATE_VARS = '{"dm_business_date": "1970-01-01"}'
+STATES = ("dm_state_delivery", "dm_state_sale_line", "dm_state_pharmacy")
+# Явный пустой bootstrap, независимый от дат фактов.
+EMPTY_STATE_VARS = '{"dm_bootstrap_empty": true}'
 
 TRINO = {
     "host": os.environ.get("TRINO_HOST", "trino"),
@@ -71,14 +69,21 @@ def main():
         cur.execute(statement)
         cur.fetchall()
     log(f"применён {DDL_PATH.name} ({len(parts)} DDL)")
+    cur.execute("SELECT table_name FROM iceberg.information_schema.tables "
+                "WHERE table_schema = 'dm_staging'")
+    present = {row[0] for row in cur.fetchall()}
+    missing = [name for name in STATES if name not in present]
     conn.close()
+    if not missing:
+        log("DM STRUCTURES DONE (существующий checkpoint сохранён)")
+        return 0
 
     from dbt.cli.main import dbtRunner
 
-    log("пустой bootstrap стейта витрин (dbt, бизнес-дата 1970-01-01)")
+    log(f"пустой bootstrap отсутствующих таблиц: {missing}")
     result = dbtRunner().invoke([
         "run", *DBT_ARGS,
-        "--select", STATE_TAG_SELECT,
+        "--select", " ".join("+" + name for name in missing),
         "--vars", EMPTY_STATE_VARS,
     ])
     if not result.success:

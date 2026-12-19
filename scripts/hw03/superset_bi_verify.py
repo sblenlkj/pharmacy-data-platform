@@ -40,40 +40,40 @@ CHARTS = [
 # (чарт, колонка ответа, прямой SQL к физическим таблицам Trino)
 CHECKS = [
     ("Закупки — итоги", "Стоимость закупок",
-     "SELECT SUM(purchase_amount) FROM iceberg.datamart.purchase_daily"),
+     "SELECT SUM(purchase_amount) FROM iceberg.datamart.purchase_daily WHERE currency='RUB'"),
     ("Закупки — итоги", "Упаковки",
-     "SELECT SUM(purchase_qty) FROM iceberg.datamart.purchase_daily"),
+     "SELECT SUM(purchase_qty) FROM iceberg.datamart.purchase_daily WHERE currency='RUB'"),
     ("Закупки — итоги", "Средняя цена (Σстоимость/Σупаковки)",
-     "SELECT SUM(purchase_amount)/SUM(purchase_qty) FROM iceberg.datamart.purchase_daily"),
+     "SELECT SUM(purchase_amount)/NULLIF(SUM(purchase_qty),0) FROM iceberg.datamart.purchase_daily WHERE currency='RUB'"),
     ("Доставка — итоги", "Перемещения",
      "SELECT SUM(movement_count) FROM iceberg.datamart.delivery_daily"),
     ("Доставка — итоги", "Упаковки",
      "SELECT SUM(delivered_qty) FROM iceberg.datamart.delivery_daily"),
     ("Доставка — итоги", "Среднее время доставки, ч",
-     "SELECT SUM(delivery_minutes_sum)/SUM(timed_movement_count)/60.0 "
+     "SELECT SUM(delivery_minutes_sum)/NULLIF(SUM(timed_movement_count),0)/60.0 "
      "FROM iceberg.datamart.delivery_daily"),
     ("Доставка — итоги", "Нарушения SLA, %",
-     "SELECT 100.0*SUM(late_movement_count)/SUM(timed_movement_count) "
+     "SELECT 100.0000000000*SUM(late_movement_count)/NULLIF(SUM(timed_movement_count),0) "
      "FROM iceberg.datamart.delivery_daily"),
     ("Продажи — итоги", "Продажи",
-     "SELECT SUM(gross_sales_amount) FROM iceberg.datamart.pharmacy_sales_daily"),
+     "SELECT SUM(gross_sales_amount) FROM iceberg.datamart.pharmacy_sales_daily WHERE currency='RUB'"),
     ("Продажи — итоги", "Возвраты",
-     "SELECT SUM(refund_amount) FROM iceberg.datamart.pharmacy_sales_daily"),
+     "SELECT SUM(refund_amount) FROM iceberg.datamart.pharmacy_sales_daily WHERE currency='RUB'"),
     ("Продажи — итоги", "Нетто-продажи",
-     "SELECT SUM(net_sales_amount) FROM iceberg.datamart.pharmacy_sales_daily"),
+     "SELECT SUM(net_sales_amount) FROM iceberg.datamart.pharmacy_sales_daily WHERE currency='RUB'"),
     ("Продажи — итоги", "Чеки продажи",
-     "SELECT SUM(sale_receipt_count) FROM iceberg.datamart.pharmacy_sales_daily"),
+     "SELECT SUM(sale_receipt_count) FROM iceberg.datamart.pharmacy_sales_daily WHERE currency='RUB'"),
     ("Продажи — итоги", "Средний чек",
-     "SELECT SUM(gross_sales_amount)/SUM(sale_receipt_count) "
-     "FROM iceberg.datamart.pharmacy_sales_daily"),
+     "SELECT SUM(gross_sales_amount)/NULLIF(SUM(sale_receipt_count),0) "
+     "FROM iceberg.datamart.pharmacy_sales_daily WHERE currency='RUB'"),
     ("Закупки — обновление витрины", "Бизнес-дата обновления",
-     "SELECT CAST(MAX(business_date) AS varchar) FROM iceberg.ctl.dm_refresh_log "
+     "SELECT CAST(max_by(business_date, updated_at) AS varchar) FROM iceberg.ctl.dm_refresh_log "
      "WHERE dag_id='dm_purchase_full' AND status='success'"),
     ("Доставка — обновление витрины", "Бизнес-дата обновления",
-     "SELECT CAST(MAX(business_date) AS varchar) FROM iceberg.ctl.dm_refresh_log "
+     "SELECT CAST(max_by(business_date, updated_at) AS varchar) FROM iceberg.ctl.dm_refresh_log "
      "WHERE dag_id='dm_delivery_partition' AND status='success'"),
     ("Продажи — обновление витрины", "Бизнес-дата обновления",
-     "SELECT CAST(MAX(business_date) AS varchar) FROM iceberg.ctl.dm_refresh_log "
+     "SELECT CAST(max_by(business_date, updated_at) AS varchar) FROM iceberg.ctl.dm_refresh_log "
      "WHERE dag_id='dm_pharmacy_sales_incremental' AND status='success'"),
 ]
 
@@ -131,6 +131,8 @@ def build_query_context(slc, extra_filters=None):
             where_filters.append({"col": f["subject"], "op": f["operator"], "val": f["value"]})
     # extra_filters — эмуляция применения native-фильтров дашборда
     # (значения конвертируются в тот же вид, что шлёт фронтенд)
+    if extra_filters is None and ds.table_name in {"purchase_daily", "pharmacy_sales_daily"}:
+        extra_filters = [{"col": "currency", "op": "==", "val": "RUB"}]
     for f in extra_filters or []:
         if f.get("col") == "__time_range__":
             where_filters.append(
@@ -139,7 +141,9 @@ def build_query_context(slc, extra_filters=None):
         else:
             where_filters.append({"col": f["col"], "op": f["op"], "val": f["val"]})
 
-    orderby = [[metrics[0], False]] if params.get("sort_by_metric") and metrics else []
+    sort_metric = params.get("timeseries_limit_metric")
+    orderby = ([[expand(sort_metric), not params.get("order_desc", True)]] if sort_metric
+               else [[metrics[0], False]] if params.get("sort_by_metric") and metrics else [])
     query = {
         # granularity = временная колонка датасета: фильтр «Период» попадает
         # в WHERE именно через неё. В GROUP BY время добавляется только при
@@ -222,7 +226,7 @@ def main() -> int:
             meta = json.loads(dash.json_metadata) if dash.json_metadata else {}
             filters = meta.get("native_filter_configuration", [])
             print(f'дашборд «{title}»: чартов {len(dash.slices)}, '
-                  f'фильтров {len(filters)}: {[f.get("title") for f in filters]}')
+                  f'фильтров {len(filters)}: {[f.get("name") for f in filters]}')
             if not dash.slices:
                 failures.append(f"дашборд «{title}»: не привязаны чарты")
             if not filters:
@@ -294,6 +298,39 @@ def main() -> int:
                   f'superset={got!r} trino={expected!r}')
             if not ok:
                 failures.append(f"{chart_name} · {label}: {got!r} != {expected!r}")
+
+        # Check the actual top-N membership and ordering against independent
+        # SQL, using the same default currency and excluding untimed routes.
+        route_sql = (
+            "SELECT concat(dc_bk, ' → ', pharmacy_bk) FROM iceberg.datamart.delivery_daily "
+            "GROUP BY dc_bk, pharmacy_bk HAVING SUM(timed_movement_count)>0 "
+            "ORDER BY SUM(delivery_minutes_sum)/SUM(timed_movement_count) DESC, dc_bk, pharmacy_bk LIMIT 5"
+        )
+        top_checks = [
+            ("Закупки — топ-5 товаров по стоимости", "sku_label", "SKU и название",
+             "SELECT concat(sku, ' — ', sku_name) FROM iceberg.datamart.purchase_daily "
+             "WHERE currency='RUB' GROUP BY sku, sku_name ORDER BY SUM(purchase_amount) DESC, sku LIMIT 5"),
+            ("Закупки — топ-5 поставщиков по стоимости", "supplier_label", "Поставщик",
+             "SELECT concat(supplier_bk, ' — ', supplier_name) FROM iceberg.datamart.purchase_daily "
+             "WHERE currency='RUB' GROUP BY supplier_bk, supplier_name "
+             "ORDER BY SUM(purchase_amount) DESC, supplier_bk LIMIT 5"),
+            ("Доставка — топ-5 медленных направлений", "route", "Направление РЦ → аптека", route_sql),
+            ("Доставка — измеренные движения по направлениям", "route", "Направление РЦ → аптека", route_sql),
+            ("Продажи — топ-10 аптек по нетто-продажам", "pharmacy_label", "Аптека",
+             "SELECT concat(pharmacy_bk, ' — ', pharmacy_name) FROM iceberg.datamart.pharmacy_sales_daily "
+             "WHERE currency='RUB' GROUP BY pharmacy_bk, pharmacy_name "
+             "ORDER BY SUM(net_sales_amount) DESC, pharmacy_bk LIMIT 10"),
+        ]
+        for name, col, label, sql in top_checks:
+            rows = payloads.get(name, {}).get("queries", [{}])[0].get("data") or []
+            actual = [r.get(col, r.get(label)) for r in rows]
+            cur.execute(sql)
+            expected = [r[0] for r in cur.fetchall()]
+            if actual != expected:
+                failures.append(f"{name}: top-N/order {actual!r} != {expected!r}")
+            else:
+                print(f"OK {name}: top-N, rank and tie ordering")
+        conn.close()
 
     if failures:
         print(f"\nИТОГ: {len(failures)} проблем")

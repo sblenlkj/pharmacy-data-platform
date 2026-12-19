@@ -5,7 +5,7 @@
 -- включая DISTINCT-чики. Ловит размножение/потерю строк и ошибки среза.
 with expected as (
     select
-        c.sales_date,
+        {{ dm_day('c.receipt_dt') }} as sales_date,
         c.pharmacy_bk,
         c.currency,
         count(distinct if(c.doc_type = 'sale', c.receipt_bk)) as sale_receipt_count,
@@ -13,12 +13,15 @@ with expected as (
         sum(if(c.doc_type = 'sale', c.quantity * c.unit_price - c.line_discount, 0)) as gross_sales_amount,
         sum(if(c.doc_type = 'refund', c.quantity * c.unit_price - c.line_discount, 0)) as refund_amount,
         sum(if(c.doc_type = 'sale', c.quantity, 0)) as sold_qty,
-        sum(if(c.doc_type = 'refund', c.quantity, 0)) as returned_qty
-    from {{ ref('dm_sale_line_current') }} c
+        sum(if(c.doc_type = 'refund', c.quantity, 0)) as returned_qty,
+        sum(if(c.is_rx_snapshot, if(c.doc_type = 'sale', 1, -1) *
+            (c.quantity * c.unit_price - c.line_discount), 0)) as rx_net_sales_amount
+    from {{ source('dds','fact_sale_line') }} c
     join {{ ref('dm_sales_scope') }} s
-        on s.sales_date = c.sales_date
+        on s.sales_date = {{ dm_day('c.receipt_dt') }}
        and s.pharmacy_bk = c.pharmacy_bk
        and s.currency = c.currency
+    where true {{ dm_not_after('c.receipt_dt') }}
     group by 1, 2, 3
 )
 select
@@ -43,3 +46,4 @@ where e.sales_date is null
    or abs(e.refund_amount - c.refund_amount) > 0.000001
    or abs(e.sold_qty - c.sold_qty) > 0.000001
    or abs(e.returned_qty - c.returned_qty) > 0.000001
+   or abs(e.rx_net_sales_amount - c.rx_net_sales_amount) > 0.000001

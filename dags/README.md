@@ -24,7 +24,7 @@
   подтверждает в ctl.dds_readiness и пустые дни диапазона наблюдения
   (scripts/hw03/dm_ctl.py), поэтому run проходит сенсор и освобождает слот
   `max_active_runs=1` за обычное время. Застрявший run гарантированно
-  завершает `dagrun_timeout` (600 с).
+  завершает `dagrun_timeout` (1200 с).
 - Бизнес-дата: ручной запуск — `dag_run.conf.business_date`; штатный — день
   завершившегося data interval; `now()` для выбора бизнес-даты повтора не
   используется (`resolve_business_date`).
@@ -33,7 +33,7 @@
 
 - `PythonSensor`, режим `reschedule`, `timeout=900`, `poke_interval=15`.
 - Готовность = подтверждённая порция загрузчика, а не непустота DDS:
-  запись `ctl.dds_readiness (dataset, business_date)` в статусе `ready`
+  нет незавершённых ctl.load_batches; запись `ctl.dds_readiness (dataset, business_date)` в статусе `ready`
   И совпадение её `row_count` с фактическим числом фактов этого дня в
   физическом DDS (подсчёт един в `scripts/hw03/dm_ctl.py` — модуль общий
   для загрузчика и сенсора). Нет записи / `loading` / расхождение —
@@ -67,7 +67,9 @@
 ## Публикация `publish`
 
 - Реально выполняется при каждом запуске (повторном в том числе): полный
-  пересчёт / DELETE+INSERT по тому же скоупу; пропуска по batch_id нет.
+  пересчёт закупок, native PyIceberg overwrite дневных партиций доставки,
+  DELETE+INSERT ключей продаж. Replay использует исходный scope_json
+  по batch_id; нормальный неизменившийся запуск не переписывает чужие дни.
 - Тот же вызов перестраивает представления `contract_dm` (в селекторе
   публикации тег `dm_contract_<mart>`; общие представления журналов
   несут все три тега): идемпотентный CREATE OR REPLACE VIEW поверх уже
@@ -80,10 +82,12 @@
 
 - После успешной публикации: перестроить стейт (`tag:dm_state_*`, тот же
   dm_business_date) и записать одну строку `ctl.dm_refresh_log` на
-  dag_id/run_id (DELETE+INSERT — retry задачи не дублирует строку):
+  dag_id/run_id (MERGE — retry задачи не дублирует строку):
   batch_id из conf (или run_id), strategy, scope_json (JSON-массив дней
   доставки / составных ключей продаж, [] для полного пересчёта),
-  rows_written.
+  rows_written. Снимки текущих DDS материализованы в prep, а checkpoint
+  копирует их. Область публикации фиксируется до записи в ctl.dm_publish_pending
+  и удаляется после checkpoint; следующий run может восстановить pending.
 
 ## Fixture-команда сценарного режима (задача 4)
 
@@ -96,3 +100,5 @@ release → реконсиляция), витрины не трогает. `line
 ловится DQ `dm_purchase_lines`, дефекты продаж представлены компонентами
 `unit_price`/`line_discount` формулы источника. Сценарная копия стенда —
 проект hw3s, манифест `hw03_submission.scenario.yaml` (disposable: true).
+
+Основной Compose запускает расписание сразу. Сценарный override создаёт DAG paused. См. docs/hw3_validation.md.

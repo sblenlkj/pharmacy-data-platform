@@ -303,6 +303,8 @@ def load_batch(conn, batch_id, replay):
     log(f"{'replay' if replay else 'порция'} {batch_id}: "
         f"{len(ranges)} диапазонов; границы={offsets_json(ranges)}")
     try:
+        # Count equality alone cannot detect an in-flight correction.
+        dm_ctl.mark_loading(conn.cursor())
         validate_events(conn, ranges)
         ok, nodes = run_dbt(batch_id, ranges, models, full_refresh)
         expected = set(models) | {"stg_source_state"}
@@ -345,14 +347,17 @@ def main():
         with loader_lock():
             conn = trino_connect()
             apply_ctl_ddl(conn)
+            cur = conn.cursor()
+            dm_ctl.ensure_ctl_tables(cur)
+            confirmed_through = dm_ctl.observation_day()
             load_batch(conn, batch_id, args.replay)
             # Реконсиляция журнала готовности ДЗ-3 после успешной порции
             # (включая replay/no-op): дни с фактами и дни, уже отмеченные
             # в журнале, получают ready с фактическими row_count.
-            cur = conn.cursor()
-            dm_ctl.ensure_ctl_tables(cur)
+            if not has_successful_batch(conn):
+                raise ValueError("нет подтверждённой успешной порции DDS")
             for dataset in dm_ctl.DATASETS:
-                dm_ctl.refresh_readiness(cur, dataset)
+                dm_ctl.refresh_readiness(cur, dataset, confirmed_through)
             log("ctl.dds_readiness актуализирован по фактическому DDS "
                 f"({len(dm_ctl.DATASETS)} dataset)")
         log(f"готово за {time.monotonic() - started:.1f} с ({batch_id})")

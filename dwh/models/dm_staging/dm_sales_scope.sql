@@ -29,9 +29,10 @@ with diff as (
 pharmacy_changed as (
     select p.pharmacy_bk
     from {{ ref('dm_pharmacy_current') }} p
-    join {{ source('dm_state', 'dm_state_pharmacy') }} sp
+    left join {{ source('dm_state', 'dm_state_pharmacy') }} sp
         on sp.pharmacy_bk = p.pharmacy_bk
-    where p.pharmacy_name is distinct from sp.pharmacy_name
+    where sp.pharmacy_bk is null
+       or p.pharmacy_name is distinct from sp.pharmacy_name
        or p.region is distinct from sp.region
        or p.city is distinct from sp.city
 )
@@ -46,4 +47,5 @@ from (
     select c.sales_date, c.pharmacy_bk, c.currency
     from {{ ref('dm_sale_line_current') }} c
     join pharmacy_changed pc on pc.pharmacy_bk = c.pharmacy_bk
+    {{ dm_saved_scope(['sales_date', 'pharmacy_bk', 'currency']) }}
 ) both_sides
