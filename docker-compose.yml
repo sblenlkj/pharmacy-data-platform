@@ -1,4 +1,4 @@
-name: pharmacy-hw3-reviewed
+name: pharmacy-hw3
 
 x-log: &logging
   driver: json-file

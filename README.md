@@ -75,8 +75,8 @@ success. Ctrl+C при просмотре logs закрывает только �
 `docker compose up -d` поднимает и сервисы ДЗ-3: `airflow-db` →
 `airflow-init` (миграция metadata-БД) → `airflow-scheduler` +
 `airflow-webserver`, `superset-db` → `superset-init` → `superset`.
-Для ревью ДЗ-3 используется новый Compose-проект
-`pharmacy-hw3-reviewed` и новые тома: старый DDS имел другую схему
+ДЗ-3 разворачивается новым Compose-проектом `pharmacy-hw3` и новыми
+томами: старый DDS имел другую схему
 (в частности line_cost и состояние доставки). Основные DAG автоматически
 активируются и наполняют витрины через Airflow; сценарная копия стартует
 paused. Подробный запуск Windows/Docker Desktop — [docs/hw3_validation.md](docs/hw3_validation.md).
@@ -131,7 +131,7 @@ paused. Подробный запуск Windows/Docker Desktop — [docs/hw3_val
 | PATRONI_API_PASSWORD | patroni | Patroni REST |
 | DATA_SEED | 42 | namespace начального генератора |
 | DEBEZIUM_PASSWORD | debezium | CDC-роль |
-| COMPOSE_PROJECT_NAME | pharmacy-hw3-reviewed | существующее имя проекта; -p имеет приоритет |
+| COMPOSE_PROJECT_NAME | pharmacy-hw3 | существующее имя проекта; -p имеет приоритет |
 
 Trino/Kafka endpoints, MinIO minioadmin/minioadmin и HMS hive/hivepass —
 учебные константы в compose и конфигурации. Список всех подставляемых

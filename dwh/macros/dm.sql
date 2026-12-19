@@ -3,8 +3,9 @@
  инкрементальные стратегии dbt-trino для Iceberg.
 
  Вар dm_business_date передаётся DAG через --vars; '' = не задана
- (bootstrap пустого стейта / ручной запуск без верхней границы —
- подготовка staging допускается и вне Airflow, публикация — нет).
+ (ручной запуск без верхней границы — подготовка staging допускается
+ и вне Airflow, публикация — нет). Пустой bootstrap стейта — отдельный
+ вар dm_bootstrap_empty (dm-init, см. dm_not_after).
 #}
 
 {% macro dm_bd() -%}
@@ -31,23 +32,21 @@ and {{ dm_day(expr) }} <= date '{{ dm_bd() }}'
 {#
  Кастомные инкрементальные стратегии публикации.
 
- dbt-trino разбивает возвращённый SQL по «;» (sqlparse) и исполняет
- операторы последовательно в одном подключении/сессии — delete и insert
- фактически выполняются одной сессией к Trino (совместимый writer Iceberg).
- Стратегия вызывается только на инкрементальном прогоне (таблица существует):
-   - первый запуск строит таблицу dbt CTAS из кандидата (полная история);
-   - повтор задачи после сбоя выполняет delete+insert повторно по тому же
-     скоупу — идемпотентно, без дублей (стейт обновляется только после
-     успешной публикации, поэтому скоуп повтора совпадает с исходным).
+ Доставка публикуется нативным writer'ом PyIceberg из задачи Airflow
+ (dags/dm_iceberg.py): dbt создаёт только пустую партиционированную
+ таблицу (delivery_daily), а случайный инкрементальный dbt-прогон модели
+ доставки отклоняется — raise_compiler_error. Продажи — delete/insert
+ по затронутым ключам: dbt-trino разбивает возвращённый SQL по «;»
+ (sqlparse) и исполняет операторы последовательно в одном подключении
+ к Trino (совместимый writer Iceberg); повтор задачи после сбоя
+ выполняет delete+insert повторно по тому же скоупу — идемпотентно,
+ без дублей (стейт обновляется только после успешной публикации).
 
  Скоуп затронутой области — таблица dm_staging.dm_*_scope, построенная
  на шаге подготовки: для доставки — дни, для продаж — составные ключи,
- включая старые (перенос даты/ключа) и исчезнувшие группы.
+ включая старые (перенос даты/ключа) и исчезнувшие группы; сюда же
+ объединяются сохранённые области (pending после сбоя / replay).
 #}
-
-{# A delivery model is bootstrapped empty by dbt. The Airflow publish task
-   then replaces the explicit partition scope using PyIceberg. Refuse any
-   accidental incremental dbt run rather than silently use DELETE/INSERT. #}
 {% macro get_incremental_dm_partition_sql(arg_dict) -%}
     {{ exceptions.raise_compiler_error("Delivery publication requires the Airflow PyIceberg writer") }}
 {%- endmacro %}

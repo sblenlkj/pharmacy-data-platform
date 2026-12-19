@@ -10,7 +10,6 @@ import unittest
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
-from unittest.mock import patch
 
 import duckdb
 import jinja2
@@ -237,8 +236,7 @@ class IcebergTest(unittest.TestCase):
                         return [tuple(r[n] for n in cols.names) for r in rows]
                 class Conn:
                     def cursor(self): return Cursor()
-                with patch("pyiceberg.catalog.load_catalog",return_value=catalog):
-                    return overwrite_delivery_partitions(Conn(),dates,"test")
+                return overwrite_delivery_partitions(Conn(), dates, "test", catalog=catalog)
             write([row(d1,1),row(d2,2),row(d3,3)],[d1,d2,d3])
             before = catalog.load_table("datamart.delivery_daily")
             before_files = {t.file.file_path for t in before.scan(row_filter=f"delivery_date = '{d3}'").plan_files()}
@@ -260,7 +258,7 @@ class ContractConfigTest(unittest.TestCase):
             filters = superset_bi.native_filters(dash["filters"],ds,[99])
             for f in filters:
                 self.assertIn(99,f["scope"]["excluded"])
-                if f["title"] == "Валюта":
+                if f["name"] == "Валюта":
                     self.assertTrue(f["controlValues"]["enableEmptyFilter"])
                     self.assertFalse(f["controlValues"]["multiSelect"])
                     self.assertEqual(f["defaultDataMask"]["extraFormData"]["filters"][0]["val"],["RUB"])

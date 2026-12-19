@@ -1,4 +1,4 @@
-# Проверка исправленного ДЗ-3 на Windows / Docker Desktop
+# Проверка ДЗ-3 на Windows / Docker Desktop
 
 Все команды ниже выполняются в **PowerShell из корня распакованного проекта**
 (где лежит docker-compose.yml). Исходные данные генерируются штатным
@@ -6,6 +6,22 @@ bootstrap ДЗ-1/ДЗ-2. Не надо заранее клонировать т�
 Старые тома ДЗ-2 не переиспользуются: в этой версии добавлены line_cost,
 новый формат стейта доставки и служебные таблицы. Два стенда одновременно
 не нужны.
+
+## 0. Офлайн-тесты (без Docker)
+
+SQL кандидатов сверяется с oracle преподавателя, DQ-проверки и скоупы
+старых/новых ключей — на fixture чекера (DuckDB после трансляции
+Trino→DuckDB); нативный overwrite PyIceberg — на временном локальном
+каталоге с реальными Parquet-файлами. Это не проверка Trino decimal-типов
+и HMS/MinIO — они проверяются ниже на стенде.
+
+```powershell
+python -m pip install -r tests/hw3/requirements.txt
+python -m unittest discover -s tests/hw3 -v
+```
+
+Ожидается 8 тестов OK (SQLTests, IcebergTest, ContractConfigTest).
+Docker не нужен.
 
 ## 1. Основной стенд
 
@@ -19,7 +35,7 @@ docker compose ps -a
 Если порты 5432/6432/8080/9000 и др. заняты прежним Compose-проектом,
 остановить его через Docker Desktop, либо docker compose stop из каталога
 того проекта. Не удалять тома старой домашки. Новый проект по умолчанию
-называется pharmacy-hw3-reviewed. Не передавать другое -p или старый
+называется pharmacy-hw3. Не передавать другое -p или старый
 COMPOSE_PROJECT_NAME без синхронизации манифеста.
 
 Следить за завершением загрузок:
@@ -60,7 +76,7 @@ docker compose exec -T trino trino --execute "SELECT dag_id, run_id, business_da
 ```
 
 Для нового ручного запуска через UI Airflow выбрать Trigger DAG w/ config,
-например {"business_date":"2026-12-18","batch_id":"review-initial"}.
+например {"business_date":"2026-12-18","batch_id":"manual-initial"}.
 Использовать дату с подтверждённой готовностью всех трёх датасетов,
 включающую всю исходную историю. Выполнить все три DAG с одной датой.
 Если требуется подтвердить новый день, после догоняющей загрузки raw
@@ -94,7 +110,7 @@ docker compose exec -T trino trino --execute "SELECT dag_id, max_by(business_dat
 
 ```powershell
 $bd = '2026-12-18'
-python hws_descriptions/hw3/self_checker/hw03_check.py --submission hw03_submission.yaml --business-date $bd --json reports/hw03_report_reviewed.json
+python hws_descriptions/hw3/self_checker/hw03_check.py --submission hw03_submission.yaml --business-date $bd --json reports/hw03_report.json
 ```
 
 Ожидается exit 0, airflow pass 1/1, data.purchases, data.deliveries,
@@ -185,7 +201,7 @@ docker compose -p hw3s -f docker-compose.yml -f docker-compose.scenario.yml exec
 
 ```powershell
 $scenarioBd = python -c "from datetime import datetime,timedelta,timezone; print((datetime.now(timezone(timedelta(hours=3))).date()-timedelta(days=1)).isoformat())"
-python hws_descriptions/hw3/self_checker/hw03_check.py --submission hw03_submission.scenario.yaml --business-date $scenarioBd --scenario --dq --json reports/hw03_scenario_dq_reviewed.json
+python hws_descriptions/hw3/self_checker/hw03_check.py --submission hw03_submission.scenario.yaml --business-date $scenarioBd --scenario --dq --json reports/hw03_scenario_dq.json
 ```
 
 Ожидается 12/12 подтверждённых автоматических баллов (11 основных + 1 DQ):
@@ -204,15 +220,16 @@ docker compose up -d
 
 ## 7. Отчёт и сдача
 
-Сохранять новые JSON отчёты под именами *_reviewed.json. В docs/run_journal.md
-добавить фактические результаты своего запуска: бизнес-даты, версии,
-run_id/try_number, scope, DQ, сравнение агрегатов и BI. Старые JSON
-команды не выдавать за свежие. Снять видео по
+Новые результаты сохранять под стандартными именами
+reports/hw03_report.json и reports/hw03_scenario_dq.json, перезаписав
+архивные прогоны. В docs/run_journal.md добавить фактические результаты
+своего запуска: бизнес-даты, версии, run_id/try_number, scope, DQ,
+сравнение агрегатов и BI. Архивные JSON предыдущих прогонов не выдавать
+за свежие. Снять видео по
 hws_descriptions/hw3/bi_demo_checklist.md, в том числе SQL-сверку и
 изменение BI после успешного нового запуска DAG.
 
 Сохранить код в ветке hw3 существующего репозитория. Не коммитить тома,
-.env, журналы с credentials или видео. Отчёты *_reviewed.json попадают
-под .gitignore, поэтому добавить их явно через git add -f после успешной
-проверки. Проверить git diff --cached --check для кода; исходные
-технические логи могут содержать пробелы на концах строк.
+.env, журналы с credentials или видео. Проверить git diff --cached
+--check для кода; исходные технические логи могут содержать пробелы
+на концах строк.

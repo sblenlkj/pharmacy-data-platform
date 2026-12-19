@@ -145,7 +145,7 @@ BI Superset и механика DQ-задачи дорабатывались с 
 [reports/hw02-startup-reviewed.log](../reports/hw02-startup-reviewed.log);
 старые результаты выше относятся к предыдущим версиям.
 
-### Дополнение по ревью ДЗ-3
+### Дополнение по ДЗ-3
 
 - Apache PyIceberg: native partial overwrite с предикатом, API таблицы/транзакции:
   https://py.iceberg.apache.org/api/#partial-overwrites

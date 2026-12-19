@@ -8,14 +8,15 @@ import os
 from datetime import date
 
 
-def overwrite_delivery_partitions(conn, days, run_id):
-    import pyarrow as pa
+def _hive_catalog():
+    """Каталог Hive поверх того же HMS и MinIO, что использует Trino.
+
+    Thrift-API Hive 4 (apache/hive:4.0.1): get_table_req; вызов get_table
+    из pyiceberg соответствует Hive 3 и этим HMS не поддерживается.
+    """
     from pyiceberg.catalog.hive import HiveCatalog
     from pyiceberg.exceptions import NoSuchTableError
-    from hive_metastore.ttypes import (
-        GetTableRequest,
-        NoSuchObjectException,
-    )
+    from hive_metastore.ttypes import GetTableRequest, NoSuchObjectException
 
     class Hive4Catalog(HiveCatalog):
         def _get_hive_table(self, open_client, database_name, table_name):
@@ -27,15 +28,8 @@ def overwrite_delivery_partitions(conn, days, run_id):
                 return open_client.get_table_req(request).table
             except NoSuchObjectException as exc:
                 raise NoSuchTableError(table_name) from exc
-    from pyiceberg.expressions import In
-    from pyiceberg.io.pyarrow import schema_to_pyarrow
-    from pyiceberg.transforms import DayTransform, IdentityTransform
 
-    days = set(days)
-    if not days:
-        return 0  # no affected partitions; never rewrite an unaffected day
-
-    catalog = Hive4Catalog(
+    return Hive4Catalog(
         "iceberg",
         uri=os.environ.get("ICEBERG_HMS_URI", "thrift://hive-metastore:9083"),
         **{
@@ -47,6 +41,20 @@ def overwrite_delivery_partitions(conn, days, run_id):
             "py-io-impl": "pyiceberg.io.pyarrow.PyArrowFileIO",
         },
     )
+
+
+def overwrite_delivery_partitions(conn, days, run_id, catalog=None):
+    import pyarrow as pa
+    from pyiceberg.expressions import In
+    from pyiceberg.io.pyarrow import schema_to_pyarrow
+    from pyiceberg.transforms import DayTransform, IdentityTransform
+
+    days = set(days)
+    if not days:
+        return 0  # no affected partitions; never rewrite an unaffected day
+
+    if catalog is None:
+        catalog = _hive_catalog()
     table = catalog.load_table("datamart.delivery_daily")
     # Predicate overwrite is a full partition replacement only with this spec.
     schema = table.schema()
