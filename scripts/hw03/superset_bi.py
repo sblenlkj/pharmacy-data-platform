@@ -336,6 +336,7 @@ def ensure_dataset(sp, db_id, spec):
     return {
         "id": pk,
         "uuid": dataset_uuids().get(pk),
+        "main_dttm": dttm,
         "coltypes": {c["column_name"]: c.get("type") for c in detail["columns"]},
     }
 
@@ -389,6 +390,13 @@ def _base(ds, viz, metrics, groupby, filters, row_limit):
     return {
         "datasource": f'{ds["id"]}__table',
         "viz_type": viz,
+        # Тайм-колонка чарта: без granularity native-фильтр «Период» не
+        # материализуется в WHERE (Superset молча пропускает time_range,
+        # если чарту не указана колонка времени). Для не-таймсерисных чартов
+        # granularity только даёт колонку для предиката диапазона и не
+        # добавляет GROUP BY; датасет журнала main_dttm не назначает —
+        # «Обновление витрины» и так исключена из фильтра «Период».
+        "granularity": ds.get("main_dttm"),
         "metrics": list(metrics),
         "groupby": list(groupby),
         "adhoc_filters": list(filters),
@@ -611,9 +619,14 @@ def build_chart_specs(ds):
                    groupby=["dc_bk"], stack="Stack",
                    y_title="Число перемещений", x_title="Дата приёмки"))
     add("d_avg_time", "delivery", "Доставка — среднее время по РЦ",
-        line_params(ds["delivery"], ["avg_hours"], "delivery_date", "P1D",
-                    groupby=["dc_bk"], markers=False,
-                    y_title="Среднее время доставки, ч", x_title="Дата приёмки"))
+        # Superset 4.1 (этот билд): линейный viz с dimension-сериями и
+        # null-пропусками в wide-формате молча рисует пустой плот (легенда
+        # и оси есть). Категорийный bar по dc_bk — проверенно работающая
+        # форма (как у p_cat_share/d_sla); динамика по датам остаётся в
+        # «нагрузке РЦ по дням».
+        bar_params(ds["delivery"], ["avg_hours"], "dc_bk", show_value=True,
+                   y_title="Среднее время доставки, ч", x_title="РЦ",
+                   y_fmt=",.1f"))
     add("d_sla", "delivery", "Доставка — нарушения SLA по РЦ",
         bar_params(ds["delivery"], ["late_pct"], "dc_bk", show_value=True,
                    y_title="Доля доставок дольше 48 ч, %", x_title="РЦ"))
@@ -693,7 +706,7 @@ DASHBOARDS = [
         "ds": "purchases",
         "refresh_chart": "p_refresh",
         "layout": [
-            [("p_refresh", 6, 22), ("p_totals", 6, 22)],
+            [("p_refresh", 6, 32), ("p_totals", 6, 32)],
             [("p_line", 6, 50), ("p_cat_share", 6, 50)],
             [("p_top_sku", 6, 50), ("p_top_supplier", 6, 50)],
             [("p_detail", 12, 65)],
@@ -715,7 +728,7 @@ DASHBOARDS = [
         "ds": "delivery",
         "refresh_chart": "d_refresh",
         "layout": [
-            [("d_refresh", 6, 22), ("d_totals", 6, 22)],
+            [("d_refresh", 6, 32), ("d_totals", 6, 32)],
             [("d_load", 6, 50), ("d_avg_time", 6, 50)],
             [("d_sla", 6, 50), ("d_top_routes", 6, 50)],
             [("d_measured", 12, 40)],
@@ -733,7 +746,7 @@ DASHBOARDS = [
         "ds": "sales",
         "refresh_chart": "s_refresh",
         "layout": [
-            [("s_refresh", 6, 22), ("s_totals", 6, 22)],
+            [("s_refresh", 6, 32), ("s_totals", 6, 32)],
             [("s_line", 12, 50)],
             [("s_top_pharm", 6, 50), ("s_refund_ratio", 6, 50)],
             [("s_rx", 12, 50)],
@@ -871,8 +884,13 @@ def build_position(dash, charts):
 def ensure_chart(sp, spec):
     found = find_all(sp, "chart", "slice_name", spec["name"])
     if found:
-        # PUT-only ресурс (PATCH в 4.1 не поддержан): обновляем параметры
-        sp.put(f'/api/v1/chart/{found[0]["id"]}', {"params": json.dumps(spec["params"])})
+        # PUT-only ресурс (PATCH в 4.1 не поддержан): обновляем параметры.
+        # viz_type — top-level поле чарта, отдельно от params: без него смена
+        # типа чарта не применяется (params_bar под старым line-viz).
+        sp.put(f'/api/v1/chart/{found[0]["id"]}', {
+            "viz_type": spec["params"]["viz_type"],
+            "params": json.dumps(spec["params"]),
+        })
         return found[0]["id"]
     r = sp.post(
         "/api/v1/chart/",
